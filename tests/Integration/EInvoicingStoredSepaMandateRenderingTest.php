@@ -154,20 +154,12 @@ final class EInvoicingStoredSepaMandateRenderingTest extends TestCase
     {
         // `System::importStatic()` cached Hook-Objekte pro Klassenname; die Namen
         // werden daher statisch gesammelt und pro Test zurückgesetzt.
-        $templateNameRecorder = new class() {
-            /**
-             * @var list<string>
-             */
-            public static array $templateNames = [];
-
-            public function onParseTemplate(Template $template): void
-            {
-                self::$templateNames[] = $template->getName();
-            }
-        };
+        $templateNameRecorder = new ParsedTemplateNameRecorder();
 
         $templateNameRecorder::$templateNames = [];
-        $GLOBALS['TL_HOOKS']['parseTemplate'] = [[$templateNameRecorder, 'onParseTemplate']];
+        // Contao 4.13 erwartet im `parseTemplate`-Callback einen Klassennamen und
+        // instanziiert die Klasse selbst; Objekte als Callback scheitern.
+        $GLOBALS['TL_HOOKS']['parseTemplate'] = [[ParsedTemplateNameRecorder::class, 'onParseTemplate']];
 
         return $templateNameRecorder;
     }
@@ -185,5 +177,18 @@ final class EInvoicingStoredSepaMandateRenderingTest extends TestCase
 
         $kernel->boot();
         $kernel->getContainer()->get('contao.framework')->initialize();
+    }
+}
+
+final class ParsedTemplateNameRecorder
+{
+    /**
+     * @var list<string>
+     */
+    public static array $templateNames = [];
+
+    public function onParseTemplate(Template $template): void
+    {
+        self::$templateNames[] = $template->getName();
     }
 }
