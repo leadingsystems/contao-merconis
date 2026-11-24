@@ -122,6 +122,37 @@ services:
     tags:
       - { name: 'kernel.event_subscriber' }
 
+  # [E-Invoicing] BEGIN -- Service-Registrierungen
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter:
+    arguments:
+      $contaoLogger: '@monolog.logger.contao'
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator:
+    arguments:
+      $cacheDir: '%kernel.cache_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator:
+    public: true
+  # [E-Invoicing] END
+
+  # [E-Invoicing] BEGIN -- Console-Command
+  LeadingSystems\MerconisBundle\Command\EInvoiceExportCommand:
+    tags:
+      - { name: 'console.command', command: 'merconis:einvoice:export' }
+  # [E-Invoicing] END
+
   LeadingSystems\MerconisBundle\EventListener\GetPageLayoutListener:
     tags:
       - { name: contao.hook, hook: getPageLayout, method: switchTemplateInDetailsViewIfNecessary }
@@ -162,6 +193,11 @@ services:
       - '@database_connection'
     tags:
       - { name: contao.callback, table: tl_page, target: fields.lsShopLayoutForDetailsView.options }
+
+  merconis.migration.initialize_eu_country_codes_migration:
+    class: LeadingSystems\MerconisBundle\Migration\InitializeEuCountryCodesMigration
+    tags:
+      - { name: contao.migration, priority: 0 }
 
   merconis.cron.hourly:
     class: LeadingSystems\MerconisBundle\Cronjob\Hourly

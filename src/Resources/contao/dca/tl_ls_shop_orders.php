@@ -91,7 +91,20 @@ $GLOBALS['TL_DCA']['tl_ls_shop_orders'] = array(
 			status05;
 			
 			{paymentInfo_legend},
-			paymentMethod_moduleReturnData;
+			paymentMethod_moduleReturnData,
+'
+            // [E-Invoicing] BEGIN -- Palette-Ergänzung: Payment Means Code (BT-81)
+            . '			paymentMethod_einvoicingPaymentMeansCode;
+			einvoicingTaxCountry,
+			einvoicingVatExemptionStatus,
+			shippingMethod_einvoicingTaxCategory,
+			paymentMethod_einvoicingTaxCategory,
+			einvoicingMandateReference,
+			einvoicingCreditorId,
+			einvoicingDebtorIban;
+'
+            // [E-Invoicing] END
+            . '
 			
 			{shippingTracking_legend},
 			shippingTrackingNr,
@@ -292,6 +305,65 @@ $GLOBALS['TL_DCA']['tl_ls_shop_orders'] = array(
             'eval' => array('tl_class' => 'paymentMethod_moduleReturnData'),
             'sql'                     => "blob NULL"
         ),
+
+        // [E-Invoicing] BEGIN -- Snapshot-Feld: Payment Means Code (BT-81)
+        'paymentMethod_einvoicingPaymentMeansCode' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['paymentMethod_einvoicingPaymentMeansCode'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'w50'),
+            'sql'                     => "varchar(16) NOT NULL default ''"
+        ),
+        'einvoicingTaxCountry' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingTaxCountry'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'w50'),
+            'sql'                     => "varchar(2) NOT NULL default ''"
+        ),
+        'einvoicingVatExemptionStatus' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingVatExemptionStatus'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'w50'),
+            'sql'                     => "varchar(32) NOT NULL default ''"
+        ),
+        'shippingMethod_einvoicingTaxCategory' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['shippingMethod_einvoicingTaxCategory'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'w50'),
+            'sql'                     => "varchar(16) NOT NULL default ''"
+        ),
+        'paymentMethod_einvoicingTaxCategory' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['paymentMethod_einvoicingTaxCategory'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'w50'),
+            'sql'                     => "varchar(16) NOT NULL default ''"
+        ),
+        'einvoicingMandateReference' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingMandateReference'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'clr w50'),
+            'sql'                     => "varchar(35) NOT NULL default ''"
+        ),
+        'einvoicingCreditorId' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingCreditorId'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'w50'),
+            'sql'                     => "varchar(35) NOT NULL default ''"
+        ),
+        'einvoicingDebtorIban' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingDebtorIban'],
+            'inputType' => 'text',
+            'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'clr w50'),
+            'sql'                     => "varchar(34) NOT NULL default ''"
+        ),
+        // [E-Invoicing] END
 
         'shippingTrackingNr' => array(
             'label' =>  &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['shippingTrackingNr'],

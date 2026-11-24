@@ -522,16 +522,7 @@ ul.ls_shop_productSelectionWizard li .widgetProductSelection .selectedProductOut
  */
 #pal_lscss4c_legend,
 #pal_lsjs4c_legend,
-#pal_lsShopConditionalOutput_legend,
-#pal_lsShopCrossSeller_legend,
-#pal_lsShop_legend,
-#pal_lsShopFilter_legend,
-#pal_lsShopJsComponents_legend,
-#pal_lsShopCart_legend,
-#pal_lsShopLoginSwitch_legend,
-#pal_lsShopCheckoutConfirm_legend,
-#pal_lsShopCheckoutConfirm_legend,
-#pal_lsShopCrossSeller_legend {
+fieldset[id^="pal_lsShop"][id$="_legend"] {
   padding-top: 0px;
   position: relative;
   margin-bottom: 6px;
@@ -540,16 +531,7 @@ ul.ls_shop_productSelectionWizard li .widgetProductSelection .selectedProductOut
 
 #pal_lscss4c_legend > legend,
 #pal_lsjs4c_legend > legend,
-#pal_lsShopConditionalOutput_legend > legend,
-#pal_lsShopCrossSeller_legend > legend,
-#pal_lsShop_legend > legend,
-#pal_lsShopFilter_legend > legend,
-#pal_lsShopJsComponents_legend > legend,
-#pal_lsShopCart_legend > legend,
-#pal_lsShopLoginSwitch_legend > legend,
-#pal_lsShopCheckoutConfirm_legend > legend,
-#pal_lsShopCheckoutConfirm_legend > legend,
-#pal_lsShopCrossSeller_legend > legend {
+fieldset[id^="pal_lsShop"][id$="_legend"] > legend {
   background-color: #FFFFFF;
   background-image: url("/bundles/leadingsystemsmerconis/images/icons/palOpenLS_32.png");
   padding-bottom: 0px;
@@ -563,16 +545,7 @@ ul.ls_shop_productSelectionWizard li .widgetProductSelection .selectedProductOut
 
 #pal_lscss4c_legend.collapsed > legend,
 #pal_lsjs4c_legend.collapsed > legend,
-#pal_lsShopConditionalOutput_legend.collapsed > legend,
-#pal_lsShopCrossSeller_legend.collapsed > legend,
-#pal_lsShop_legend.collapsed > legend,
-#pal_lsShopFilter_legend.collapsed > legend,
-#pal_lsShopJsComponents_legend.collapsed > legend,
-#pal_lsShopCart_legend.collapsed > legend,
-#pal_lsShopLoginSwitch_legend.collapsed > legend,
-#pal_lsShopCheckoutConfirm_legend.collapsed > legend,
-#pal_lsShopCheckoutConfirm_legend.collapsed > legend,
-#pal_lsShopCrossSeller_legend.collapsed > legend {
+fieldset[id^="pal_lsShop"][id$="_legend"].collapsed > legend {
   background-image: url("/bundles/leadingsystemsmerconis/images/icons/palCollapsedLS_32.png");
 }
 

@@ -15,7 +15,7 @@
   "type": "contao-bundle",
   "license": "proprietary",
   "require": {
-    "php": "^7.4 || ^8.0",
+    "php": "^8.2",
     "contao/core-bundle": "^4.13",
     "leadingsystems/contao-helpers": "^2.0",
     "leadingsystems/contao-lsjs4c": "^3.0.2",
@@ -28,6 +28,8 @@
     "leadingsystems/lsce": "^1.0",
     "paypal/rest-api-sdk-php": "^1.13",
     "tecnickcom/tcpdf": "^6.2.22",
+    "horstoeko/zugferd": "^1.0",
+    "mpdf/mpdf": "^8.0",
     "elasticsearch/elasticsearch": "~8.18.0"
   },
   "require-dev": {

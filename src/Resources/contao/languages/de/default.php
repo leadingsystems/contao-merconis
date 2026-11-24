@@ -886,7 +886,8 @@ $GLOBALS['TL_LANG']['MSC']['ls_shop']['paymentData']['headline'] = 'Zusätzliche
 $GLOBALS['TL_LANG']['MSC']['ls_shop']['paymentData']['fieldNames'] = array(
 	'kontoinhaber' => 'Kontoinhaber',
 	'kontonummer' => 'Kontonummer/IBAN',
-	'bankleitzahl' => 'Bankleitzahl/BIC'
+	'bankleitzahl' => 'Bankleitzahl/BIC',
+	'iban' => 'IBAN'
 );
 
 $GLOBALS['TL_LANG']['MSC']['ls_shop']['shippingData']['headline'] = 'Zusätzliche Angaben zum Versand per';
@@ -1154,6 +1155,12 @@ $GLOBALS['TL_LANG']['MSC']['ls_shop']['debugCoupon_couponValue'] = 'Gutscheinwer
 $GLOBALS['TL_LANG']['MSC']['ls_shop']['debugCoupon_couponValueLeft'] = 'Gutscheinwert nach Benutzung für das Product';
 $GLOBALS['TL_LANG']['MSC']['ls_shop']['debugCoupon_preis'] = 'Neuer Warenwert mit Gutscheinanwendung';
 $GLOBALS['TL_LANG']['MSC']['ls_shop']['debugCoupon_discount'] = 'Rabatt';
+$GLOBALS['TL_LANG']['MSC']['ls_contao-merconis']['einvoicing_sepa_mandate_heading'] = 'Hinterlegtes SEPA-Mandat';
+$GLOBALS['TL_LANG']['MSC']['ls_contao-merconis']['einvoicing_sepa_mandate_account_holder_label'] = 'Kontoinhaber';
+$GLOBALS['TL_LANG']['MSC']['ls_contao-merconis']['einvoicing_sepa_mandate_iban_label'] = 'IBAN';
+$GLOBALS['TL_LANG']['MSC']['ls_contao-merconis']['einvoicing_sepa_mandate_reference_label'] = 'Mandatsreferenz';
+$GLOBALS['TL_LANG']['MSC']['ls_contao-merconis']['einvoicing_sepa_mandate_change_notice'] = 'Wenn Sie ein anderes Konto verwenden möchten, wählen Sie bitte eine andere Zahlungsmethode oder klären Sie die Änderung außerhalb der Bestellung.';
+$GLOBALS['TL_LANG']['MSC']['ls_contao-merconis']['einvoicing_sepa_mandate_value_unavailable'] = 'nicht hinterlegt';
 
 
 /*
