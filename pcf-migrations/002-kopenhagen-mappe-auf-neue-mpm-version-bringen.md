@@ -1,0 +1,44 @@
+# Manuelle Migration 002: Kopenhagen-Mappe auf neue MPM-Version bringen
+
+**Erstellt:** 2026-11-30
+**Adressat:** Pfleger der Theme-Erweiterung Kopenhagen
+(`merconis-theme-kopenhagen`)
+
+## Kontext
+
+Der MPM unterstützt ab dieser Version die LGN- und
+GARAN-Felder (`lgnMode`, `enableGaran`, `garanMode`,
+`guaranteeDurationMonths`, `guaranteeBrand`,
+`guaranteeModelIdentifier`). Die Theme-Erweiterung
+liefert derzeit `MPM_164_Kopenhagen.xlsm` aus, die
+diese Spalten nicht enthält. Die Mappe muss auf die
+neue MPM-Version gebracht und um die neuen Spalten
+ergänzt werden.
+
+## POST-DEPLOY
+
+1. Die neue Mappe aus `mpm/dist/MPM.xlsm` (Stand des
+   Release-Tags) nehmen.
+2. Per Import-Update (`spec/product/
+   26-merconis-product-manager.md`, Abschnitt 8)
+   den bisherigen Kopenhagen-Datenbestand
+   übernehmen (Quelldatei: die aktuelle
+   Kopenhagen-Mappe, z. B.
+   `MPM_165_Kopenhagen.xlsm`). Das Import-Update
+   meldet die fehlenden neuen Spalten; die
+   Produktdaten werden übernommen.
+3. Die neuen Spalten mit Werten ergänzen, die zur
+   Grundeinrichtung von Kopenhagen passen,
+   beziehungsweise die Grundeinrichtung mit dem
+   MPM abgleichen.
+4. Als `MPM_<Version>_Kopenhagen.xlsm` in der
+   Theme-Erweiterung ablegen
+   (`src/Resources/theme/usercontent/MPM/`) und
+   die alte Datei entfernen.
+
+## Verifikation
+
+Beispieldaten aus der fertigen Mappe exportieren
+(CSV-Export) und in eine Grundeinrichtung von
+Kopenhagen fehlerfrei importieren. Der Import darf
+keine Validierungsfehler melden.
