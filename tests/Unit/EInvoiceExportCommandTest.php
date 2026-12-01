@@ -18,6 +18,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingEntryPoint;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
@@ -71,7 +72,7 @@ final class EInvoiceExportCommandTest extends TestCase
         $documentGenerator
             ->expects(self::once())
             ->method('generateForOrderNumber')
-            ->with('ORDER-1001', null)
+            ->with('ORDER-1001', null, null, null, EInvoicingEntryPoint::MANUAL_GENERATION)
             ->willReturn(new GeneratedZugferdDocument(
                 'invoice-ORDER-1001-zugferd.pdf',
                 '<xml>payload</xml>',
@@ -220,7 +221,7 @@ final class EInvoiceExportCommandTest extends TestCase
         $documentGenerator
             ->expects(self::once())
             ->method('generateForOrderNumber')
-            ->with('ORDER-404', 'INV-404')
+            ->with('ORDER-404', 'INV-404', null, null, EInvoicingEntryPoint::MANUAL_GENERATION)
             ->willThrowException($generationFailure);
 
         $framework = EInvoicingFailureTestSupport::configureFrameworkAdapters($this->createMock(ContaoFramework::class));

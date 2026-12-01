@@ -71,6 +71,9 @@ services:
     arguments:
       $cacheDir: '%kernel.cache_dir%'
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver:
+    arguments:
+      $contaoLogger: '@monolog.logger.contao'
   LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator:
     public: true
   # [E-Invoicing] END

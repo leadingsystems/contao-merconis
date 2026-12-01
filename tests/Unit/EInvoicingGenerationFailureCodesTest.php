@@ -7,15 +7,18 @@ use Contao\CoreBundle\Framework\ContaoFramework;
 use Doctrine\DBAL\Connection;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedZugferdDocument;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 final class EInvoicingGenerationFailureCodesTest extends TestCase
 {
@@ -154,14 +157,21 @@ final class EInvoicingGenerationFailureCodesTest extends TestCase
 
     private function createDocumentGenerator(Connection $connection): OrderEInvoicingDocumentGenerator
     {
+        $framework = $this->createMock(ContaoFramework::class);
+
         return new OrderEInvoicingDocumentGenerator(
-            $this->createMock(ContaoFramework::class),
+            $framework,
             $connection,
             new SemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
                 new VisibleInvoiceHtmlRenderer(),
                 new ZugferdHybridPdfGenerator($this->projectDir)
+            ),
+            new SepaMandateFallbackResolver(
+                $connection,
+                new NullLogger(),
+                new EInvoicingFailureReasonFormatter($framework)
             )
         );
     }

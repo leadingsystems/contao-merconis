@@ -7,6 +7,7 @@ namespace LeadingSystems\MerconisBundle\Command;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingEntryPoint;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
@@ -62,7 +63,8 @@ final class EInvoiceExportCommand extends Command
         try {
             $generatedDocument = $this->documentGenerator->generateForOrderNumber(
                 $orderNumber,
-                is_string($invoiceNumber) && trim($invoiceNumber) !== '' ? trim($invoiceNumber) : null
+                is_string($invoiceNumber) && trim($invoiceNumber) !== '' ? trim($invoiceNumber) : null,
+                entryPoint: EInvoicingEntryPoint::MANUAL_GENERATION
             );
 
             $xmlPath = $this->documentWriter->writeXml($generatedDocument, $outputDirectory);
