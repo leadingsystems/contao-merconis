@@ -2566,7 +2566,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_MISSING_BT_89' => 'Payment means code {paymentMeansCode} requires the mandate reference (BT-89).',
         'EINVOICING_MISSING_BT_90' => 'Payment means code {paymentMeansCode} requires the creditor identifier (BT-90).',
         'EINVOICING_MISSING_BT_91' => 'Payment means code {paymentMeansCode} requires the buyer IBAN (BT-91).',
-        'EINVOICING_MISSING_BT_103' => 'The tax assignment with the VAT rate (BT-103) is missing for the document level charge "{chargeReason}".',
+        'EINVOICING_MISSING_BT_103' => 'The VAT rate (BT-103) is missing for the charge "{chargeReason}".',
         'EINVOICING_MISSING_BT_129' => 'The invoiced quantity (BT-129) of line item {lineId} is missing.',
         'EINVOICING_INVALID_BT_129' => 'The invoiced quantity (BT-129) of line item {lineId} must be greater than zero.',
         'EINVOICING_MISSING_BT_146' => 'The item price (BT-146) of line item {lineId} is missing.',
@@ -2578,7 +2578,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_SNAPSHOT_MISSING_VAT_EXEMPTION_STATUS' => 'The checkout snapshot of the VAT exemption status is missing.',
         'EINVOICING_SNAPSHOT_INVALID_VAT_EXEMPTION_STATUS' => 'The checkout snapshot of the VAT exemption status is invalid.',
         'EINVOICING_SNAPSHOT_MISSING_BT_81' => 'The checkout snapshot of the payment means code (BT-81) is missing.',
-        'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'The checkout snapshot of the VAT category (BT-102) is missing for the document level charge "{chargeReason}".',
+        'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'The checkout snapshot of the VAT category (BT-102) is missing for the charge "{chargeReason}".',
         'EINVOICING_SNAPSHOT_MISSING_BT_151' => 'The checkout snapshot of the VAT category (BT-151) of line item {lineId} is missing.',
         'EINVOICING_RUNTIME_ERROR' => 
         array (

@@ -110,8 +110,8 @@ final class EInvoicingFailureReporterTest extends TestCase
                 'Rechnungsnummer: 2026112019',
                 '',
                 'Fehlergründe:',
-                '[EINVOICING_MISSING_BT_89] Für den Payment Means Code 59 ist die Mandatsreferenz (BT-89) erforderlich.',
-                '[EINVOICING_MISSING_BT_91] Für den Payment Means Code 59 ist die IBAN des Käufers (BT-91) erforderlich.',
+                '[EINVOICING_MISSING_BT_89] Für den Zahlungsart-Code 59 ist die Mandatsreferenz (BT-89) erforderlich.',
+                '[EINVOICING_MISSING_BT_91] Für den Zahlungsart-Code 59 ist die IBAN des Käufers (BT-91) erforderlich.',
                 '',
                 'Bitte korrigieren Sie die Bestell- oder Konfigurationsdaten und erzeugen Sie die E-Rechnung anschließend manuell mit dieser Rechnungsnummer neu: '
                 . 'vendor/bin/contao-console merconis:einvoice:export "2026112084" --invoice-number="2026112019"',

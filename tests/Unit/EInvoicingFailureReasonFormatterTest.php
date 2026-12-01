@@ -63,7 +63,7 @@ final class EInvoicingFailureReasonFormatterTest extends TestCase
         );
 
         self::assertSame(
-            '[EINVOICING_MISSING_BT_89] Für den Payment Means Code 59 ist die Mandatsreferenz (BT-89) erforderlich.',
+            '[EINVOICING_MISSING_BT_89] Für den Zahlungsart-Code 59 ist die Mandatsreferenz (BT-89) erforderlich.',
             $formattedFailureReason
         );
     }

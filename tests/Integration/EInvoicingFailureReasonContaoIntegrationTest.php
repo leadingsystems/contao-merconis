@@ -47,7 +47,7 @@ final class EInvoicingFailureReasonContaoIntegrationTest extends TestCase
         self::assertSame($languageStringsBeforeResolution, $GLOBALS['TL_LANG']);
 
         self::assertSame(
-            '[EINVOICING_MISSING_BT_91] Für den Payment Means Code 59 ist die IBAN des Käufers (BT-91) erforderlich.',
+            '[EINVOICING_MISSING_BT_91] Für den Zahlungsart-Code 59 ist die IBAN des Käufers (BT-91) erforderlich.',
             $formatter->format($failureReason, 'de')
         );
         self::assertSame($languageStringsBeforeResolution, $GLOBALS['TL_LANG']);
