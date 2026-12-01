@@ -369,6 +369,12 @@ Public zentralwertProduktverwaltungSpalteVorbestellungErlaubt As Long
 Public zentralwertProduktverwaltungSpalteLagerbestandUndLieferzeitInVorbestellung As Long
 Public zentralwertProduktverwaltungSpalteVerfuegbarAb As Long
 Public zentralwertProduktverwaltungSpalteVerfuegbarkeitsEinstellungenParentUeberschreiben As Long
+Public zentralwertProduktverwaltungSpalteLgnMode As Long
+Public zentralwertProduktverwaltungSpalteEnableGaran As Long
+Public zentralwertProduktverwaltungSpalteGaranMode As Long
+Public zentralwertProduktverwaltungSpalteGuaranteeDurationMonths As Long
+Public zentralwertProduktverwaltungSpalteGuaranteeBrand As Long
+Public zentralwertProduktverwaltungSpalteGuaranteeModelIdentifier As Long
 
 Public zentralwertProduktverwaltungSpalteEmpfohleneProdukte As Long
 Public zentralwertProduktverwaltungSpalteKonfigurator As Long
@@ -429,6 +435,9 @@ Public zentralwertBasisparameterSpalteStaffelpreisAnwenden As Long
 Public zentralwertBasisparameterSpalteStaffelpreisArt As Long
 Public zentralwertBasisparameterSpalteStaffelpreisMengenermittlungMethode As Long
 Public zentralwertBasisparameterSpalteStaffelpreisMengenermittlungKonfigurationenTrennen As Long
+Public zentralwertBasisparameterSpalteLgnMode As Long
+Public zentralwertBasisparameterSpalteGaranMode As Long
+Public zentralwertBasisparameterSpalteEnableGaran As Long
 
 Public zentralwertBasisparameterSpalteTabellenblattnamen As Long
 Public zentralwertBasisparameterSpalteSprachen As Long
@@ -948,6 +957,12 @@ zentralwertProduktverwaltungSpalteVorbestellungErlaubt = spaltenNummernProduktve
 zentralwertProduktverwaltungSpalteLagerbestandUndLieferzeitInVorbestellung = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("settingsForStockAndDeliveryTimeInPreorderPhase")
 zentralwertProduktverwaltungSpalteVerfuegbarAb = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("availableFrom")
 zentralwertProduktverwaltungSpalteVerfuegbarkeitsEinstellungenParentUeberschreiben = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("overrideAvailabilitySettingsOfParentProduct")
+zentralwertProduktverwaltungSpalteLgnMode = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("lgnMode")
+zentralwertProduktverwaltungSpalteEnableGaran = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("enableGaran")
+zentralwertProduktverwaltungSpalteGaranMode = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("garanMode")
+zentralwertProduktverwaltungSpalteGuaranteeDurationMonths = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("guaranteeDurationMonths")
+zentralwertProduktverwaltungSpalteGuaranteeBrand = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("guaranteeBrand")
+zentralwertProduktverwaltungSpalteGuaranteeModelIdentifier = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("guaranteeModelIdentifier")
 
 zentralwertProduktverwaltungSpalteEmpfohleneProdukte = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("recommendedProducts")
 zentralwertProduktverwaltungSpalteKonfigurator = spaltenNummernProduktverwaltungDatenbanknamenZurückgeben("configurator")
@@ -1009,6 +1024,9 @@ zentralwertBasisparameterSpalteStaffelpreisAnwenden = spaltenNummernBasisparamet
 zentralwertBasisparameterSpalteStaffelpreisArt = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Scale price type"))
 zentralwertBasisparameterSpalteStaffelpreisMengenermittlungMethode = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Quantity detection method"))
 zentralwertBasisparameterSpalteStaffelpreisMengenermittlungKonfigurationenTrennen = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Always separate different configurations"))
+zentralwertBasisparameterSpalteLgnMode = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "lgnMode"))
+zentralwertBasisparameterSpalteGaranMode = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "garanMode"))
+zentralwertBasisparameterSpalteEnableGaran = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "enableGaran"))
 
 zentralwertBasisparameterSpalteTabellenblattnamen = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Sheet names"))
 zentralwertBasisparameterSpalteSprachen = spaltenNummernBasisparameterZurückgeben(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Languages"))
@@ -1376,6 +1394,10 @@ sFormatConditionAmpel zentralwertProduktverwaltungSpalteVorbestellungErlaubt, ma
 
 Rem TBU, "Verfügbarkeits-Einstellung des übergeordneten Produkts überschreiben"
 sFormatConditionAmpel zentralwertProduktverwaltungSpalteVerfuegbarkeitsEinstellungenParentUeberschreiben, maxMöglicheZeilenanzahl
+
+
+Rem LGN/GARAN: Herstellergarantie anzeigen
+sFormatConditionAmpel zentralwertProduktverwaltungSpalteEnableGaran, maxMöglicheZeilenanzahl
 
 
 
@@ -1984,6 +2006,30 @@ For spaltenzähler = 1 To letzteSpalteProduktverwaltung
                     formel = "=" & zentralwertTabellenblattNameBasisparameter & "!" & zellbereichLeerzeilenKappen(zentralwertTabellenblattNameBasisparameter, Cells(zentralwertZeileDatenbeginn, zentralwertBasisparameterSpalteSonderpreis).Address & ":" & Cells(letzteZeileBasisparameter, zentralwertBasisparameterSpalteSonderpreis).Address) 'Bereich für diese Spalte ermitteln. Dieser wird für die Datenprüfungs-Formel verwendet
                 Else
                     formel = "=" & "basisparameterSonderpreis"
+                End If
+                datenüberprüfungFormelSetzen = True
+                'Wenn Spalte = 'Gesetzliche Gewährleistung'
+                Case zentralwertProduktverwaltungSpalteLgnMode
+                If zentralwertExcelVersion >= zentralwertAltesExcelVorVersion Then
+                    formel = "=" & zentralwertTabellenblattNameBasisparameter & "!" & zellbereichLeerzeilenKappen(zentralwertTabellenblattNameBasisparameter, Cells(zentralwertZeileDatenbeginn, zentralwertBasisparameterSpalteLgnMode).Address & ":" & Cells(letzteZeileBasisparameter, zentralwertBasisparameterSpalteLgnMode).Address)
+                Else
+                    formel = "=" & "basisparameterLgnMode"
+                End If
+                datenüberprüfungFormelSetzen = True
+                'Wenn Spalte = 'Herstellergarantie anzeigen'
+                Case zentralwertProduktverwaltungSpalteEnableGaran
+                If zentralwertExcelVersion >= zentralwertAltesExcelVorVersion Then
+                    formel = "=" & zentralwertTabellenblattNameBasisparameter & "!" & zellbereichLeerzeilenKappen(zentralwertTabellenblattNameBasisparameter, Cells(zentralwertZeileDatenbeginn, zentralwertBasisparameterSpalteEnableGaran).Address & ":" & Cells(letzteZeileBasisparameter, zentralwertBasisparameterSpalteEnableGaran).Address)
+                Else
+                    formel = "=" & "basisparameterEnableGaran"
+                End If
+                datenüberprüfungFormelSetzen = True
+                'Wenn Spalte = 'Herstellergarantie der Variante'
+                Case zentralwertProduktverwaltungSpalteGaranMode
+                If zentralwertExcelVersion >= zentralwertAltesExcelVorVersion Then
+                    formel = "=" & zentralwertTabellenblattNameBasisparameter & "!" & zellbereichLeerzeilenKappen(zentralwertTabellenblattNameBasisparameter, Cells(zentralwertZeileDatenbeginn, zentralwertBasisparameterSpalteGaranMode).Address & ":" & Cells(letzteZeileBasisparameter, zentralwertBasisparameterSpalteGaranMode).Address)
+                Else
+                    formel = "=" & "basisparameterGaranMode"
                 End If
                 datenüberprüfungFormelSetzen = True
                 

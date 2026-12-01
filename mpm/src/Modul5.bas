@@ -57,6 +57,10 @@ If anzahlLagerbestandsänderungen > 0 Then
     End If
 End If
 
+If Not csvExportVorabpruefungen(nurSelektierte) Then
+    GoTo exitHandler
+End If
+
 
 strMappenpfad = ActiveWorkbook.FullName
 strMappenpfad = Replace(strMappenpfad, ".xlsm", ".csv")
@@ -200,6 +204,24 @@ For Each zeile In bereich.Rows
                             Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Independent weight")
                                 aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "Independent weight")
                             End Select
+                        Case zentralwertProduktverwaltungSpalteLgnMode
+                            Select Case aktiveZelleInhalt
+                            Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "As member group")
+                                aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "As member group")
+                            Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Always show")
+                                aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "Always show")
+                            Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Never show")
+                                aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "Never show")
+                            End Select
+                        Case zentralwertProduktverwaltungSpalteGaranMode
+                            Select Case aktiveZelleInhalt
+                            Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Inherit from product")
+                                aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "Inherit from product")
+                            Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "No output")
+                                aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "No output")
+                            Case mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, "Own details")
+                                aktiveZelleInhalt = mehrsprachigkeitBegriffsrückgabe(99, "Own details")
+                            End Select
                         Case zentralwertProduktverwaltungSpalteVerfuegbarAb
                             Rem 31.05.2023, TBU Umwandlung des dt. Datumsformats in das für den Import notwendige  15.12.2023 -> 2023-12-15
                             aktiveZelleInhalt = Format(aktiveZelleInhalt, "yyyy-mm-dd")
@@ -253,6 +275,205 @@ MsgBox (mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csv
 GoTo exitHandler
 
 End Sub
+
+
+Private Function csvExportVorabpruefungen(Optional ByVal nurSelektierte As Boolean = False) As Boolean
+  Rem Prüft vor dem CSV-Export die LGN/GARAN-Abhängigkeiten aller exportierbaren Zeilen.
+  Dim dicProduktzeilen As Object
+  Dim aktuelleZeile As Long
+  Dim produktcode As String
+  Dim fehlendeProduktdaten As String
+  Dim produktMitNever As String
+  Dim fehlendeVariantendaten As String
+  Dim varianteMitElternproduktNever As String
+  Dim fehlertext As String
+  Dim elternproduktZeile As Long
+
+    On Error GoTo errHandler
+
+    Set dicProduktzeilen = CreateObject("Scripting.Dictionary")
+
+    For aktuelleZeile = zentralwertZeileDatenbeginn To letzteVerwendeteZeile
+        If csvExportIstZeilentyp(aktuelleZeile, "Product") Then
+            produktcode = csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteArtikelnummer)
+            If produktcode <> "" Then
+                dicProduktzeilen(produktcode) = aktuelleZeile
+            End If
+        End If
+    Next aktuelleZeile
+
+    For aktuelleZeile = zentralwertZeileDatenbeginn To letzteVerwendeteZeile
+        If Not csvExportIstExportZeile(aktuelleZeile, nurSelektierte) Then
+            GoTo continueLoop
+        End If
+
+        If csvExportIstZeilentyp(aktuelleZeile, "Product") Then
+            If csvExportWertIstAktiv(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteEnableGaran).Value) Then
+                If csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeDurationMonths) = "" _
+                    Or csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeBrand) = "" _
+                    Or csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeModelIdentifier) = "" Then
+                    fehlendeProduktdaten = csvExportZeilenlisteAnhängen(fehlendeProduktdaten, aktuelleZeile)
+                End If
+
+                If csvExportIstAuswahlwert(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteLgnMode).Value, "Never show") Then
+                    produktMitNever = csvExportZeilenlisteAnhängen(produktMitNever, aktuelleZeile)
+                End If
+            End If
+        ElseIf csvExportIstZeilentyp(aktuelleZeile, "Variant") Then
+            If csvExportIstAuswahlwert(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteGaranMode).Value, "Own details") Then
+                If csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeDurationMonths) = "" _
+                    Or csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeBrand) = "" _
+                    Or csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeModelIdentifier) = "" Then
+                    fehlendeVariantendaten = csvExportZeilenlisteAnhängen(fehlendeVariantendaten, aktuelleZeile)
+                End If
+
+                elternproduktZeile = csvExportProduktzeileZuVariante(aktuelleZeile, dicProduktzeilen)
+                If elternproduktZeile > 0 Then
+                    If csvExportIstAuswahlwert(Cells(elternproduktZeile, zentralwertProduktverwaltungSpalteLgnMode).Value, "Never show") Then
+                        varianteMitElternproduktNever = csvExportZeilenlisteAnhängen(varianteMitElternproduktNever, aktuelleZeile)
+                    End If
+                End If
+            End If
+        End If
+
+continueLoop:
+    Next aktuelleZeile
+
+    If fehlendeProduktdaten <> "" Then
+        fehlertext = fehlertext & vbLf & "- " & Replace(mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csvgaranpruefung03"), "###", fehlendeProduktdaten)
+    End If
+    If produktMitNever <> "" Then
+        fehlertext = fehlertext & vbLf & "- " & Replace(mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csvgaranpruefung04"), "###", produktMitNever)
+    End If
+    If fehlendeVariantendaten <> "" Then
+        fehlertext = fehlertext & vbLf & "- " & Replace(mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csvgaranpruefung05"), "###", fehlendeVariantendaten)
+    End If
+    If varianteMitElternproduktNever <> "" Then
+        fehlertext = fehlertext & vbLf & "- " & Replace(mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csvgaranpruefung06"), "###", varianteMitElternproduktNever)
+    End If
+
+    If fehlertext <> "" Then
+        MsgBox mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csvgaranpruefung02") & fehlertext, vbCritical, mehrsprachigkeitTextrückgabeAktuelleSprache(aktuellGewählteSprache, "csvgaranpruefung01")
+        csvExportVorabpruefungen = False
+        GoTo exitHandler
+    End If
+
+    csvExportVorabpruefungen = True
+
+exitHandler:
+    Exit Function
+
+errHandler:
+    csvExportVorabpruefungen = False
+    MsgBox "Error: " & crc32HashErmitteln("csvExportVorabpruefungen"), vbOKOnly
+    GoTo exitHandler
+End Function
+
+
+Private Function csvExportIstExportZeile(ByVal aktuelleZeile As Long, ByVal nurSelektierte As Boolean) As Boolean
+  Dim zeileIstMarkiert As Boolean
+
+    If aktuelleZeile < zentralwertZeileDatenbeginn Then
+        Exit Function
+    End If
+
+    If csvExportWertIstAktiv(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteImportsperre).Value) Then
+        Exit Function
+    End If
+
+    If Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteTyp).Value = "" Then
+        Exit Function
+    End If
+
+    If nurSelektierte Then
+        zeileIstMarkiert = Not Intersect(Range(Cells(aktuelleZeile, 1).Address), Selection) Is Nothing
+    Else
+        zeileIstMarkiert = True
+    End If
+
+    csvExportIstExportZeile = zeileIstMarkiert
+End Function
+
+
+Private Function csvExportIstZeilentyp(ByVal aktuelleZeile As Long, ByVal zeilentypKey As String) As Boolean
+    csvExportIstZeilentyp = (StrComp(Trim$(CStr(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteTyp).Value)), Trim$(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, zeilentypKey)), vbTextCompare) = 0)
+End Function
+
+
+Private Function csvExportIstAuswahlwert(ByVal zellwert As Variant, ByVal sprachKey As String) As Boolean
+  Dim normZellwert As String
+
+    normZellwert = Trim$(CStr(zellwert))
+    If normZellwert = "" Then
+        Exit Function
+    End If
+
+    If StrComp(normZellwert, Trim$(mehrsprachigkeitBegriffsrückgabe(aktuellGewählteSprache, sprachKey)), vbTextCompare) = 0 Then
+        csvExportIstAuswahlwert = True
+        Exit Function
+    End If
+
+    If StrComp(normZellwert, Trim$(mehrsprachigkeitBegriffsrückgabe(99, sprachKey)), vbTextCompare) = 0 Then
+        csvExportIstAuswahlwert = True
+    End If
+End Function
+
+
+Private Function csvExportWertIstAktiv(ByVal zellwert As Variant) As Boolean
+  Dim normZellwert As String
+
+    If IsEmpty(zellwert) Or IsNull(zellwert) Then
+        Exit Function
+    End If
+
+    If VarType(zellwert) = vbBoolean Then
+        csvExportWertIstAktiv = CBool(zellwert)
+        Exit Function
+    End If
+
+    If IsNumeric(zellwert) Then
+        csvExportWertIstAktiv = (CDbl(zellwert) <> 0)
+        Exit Function
+    End If
+
+    normZellwert = LCase$(Trim$(CStr(zellwert)))
+    csvExportWertIstAktiv = (normZellwert <> "" And normZellwert <> "0" And normZellwert <> "false")
+End Function
+
+
+Private Function csvExportTrimmedCellValue(ByVal aktuelleZeile As Long, ByVal aktuelleSpalte As Long) As String
+    csvExportTrimmedCellValue = Trim$(CStr(Cells(aktuelleZeile, aktuelleSpalte).Value))
+End Function
+
+
+Private Function csvExportZeilenlisteAnhängen(ByVal bestehendeListe As String, ByVal aktuelleZeile As Long) As String
+    If bestehendeListe <> "" Then
+        csvExportZeilenlisteAnhängen = bestehendeListe & ", " & aktuelleZeile
+    Else
+        csvExportZeilenlisteAnhängen = CStr(aktuelleZeile)
+    End If
+End Function
+
+
+Private Function csvExportProduktzeileZuVariante(ByVal variantenZeile As Long, ByVal dicProduktzeilen As Object) As Long
+  Dim parentProductcode As String
+  Dim pruefZeile As Long
+
+    parentProductcode = csvExportTrimmedCellValue(variantenZeile, zentralwertProduktverwaltungSpalteÜbergeordneteArtikelnummer)
+    If parentProductcode <> "" Then
+        If dicProduktzeilen.Exists(parentProductcode) Then
+            csvExportProduktzeileZuVariante = dicProduktzeilen(parentProductcode)
+            Exit Function
+        End If
+    End If
+
+    For pruefZeile = variantenZeile - 1 To zentralwertZeileDatenbeginn Step -1
+        If csvExportIstZeilentyp(pruefZeile, "Product") Then
+            csvExportProduktzeileZuVariante = pruefZeile
+            Exit Function
+        End If
+    Next pruefZeile
+End Function
 
 
 Public Sub schriftgrößenTransformationenInArray()
