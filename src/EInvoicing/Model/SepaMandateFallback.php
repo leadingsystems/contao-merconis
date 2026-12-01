@@ -10,17 +10,17 @@ use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
  * Paar im Snapshot der Bestellung unvollständig ist. Enthält das Paar des
  * Mitglieds und die vorherigen Snapshot-Werte für das Protokoll.
  */
-final readonly class SepaMandateFallback
+final class SepaMandateFallback
 {
     public function __construct(
-        public int $orderId,
-        public string $orderNumber,
-        public ?string $orderIdentificationHash,
-        public int $memberId,
-        public ?string $memberMandateReference,
-        public ?string $memberDebtorIban,
-        public ?string $snapshotMandateReference,
-        public ?string $snapshotDebtorIban,
+        public readonly int $orderId,
+        public readonly string $orderNumber,
+        public readonly ?string $orderIdentificationHash,
+        public readonly int $memberId,
+        public readonly ?string $memberMandateReference,
+        public readonly ?string $memberDebtorIban,
+        public readonly ?string $snapshotMandateReference,
+        public readonly ?string $snapshotDebtorIban,
     ) {
     }
 

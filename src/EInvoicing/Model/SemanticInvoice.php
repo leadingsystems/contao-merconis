@@ -82,7 +82,7 @@ use DateTimeImmutable;
  *   countryCode: string
  * }
  */
-final readonly class SemanticInvoice
+final class SemanticInvoice
 {
     /**
      * @param Party               $seller
@@ -97,22 +97,22 @@ final readonly class SemanticInvoice
      * @param DateTimeImmutable   $deliveryDate
      */
     public function __construct(
-        public string $guidelineId,
-        public string $invoiceTypeCode,
-        public string $invoiceNumber,
-        public string $orderNumber,
-        public DateTimeImmutable $invoiceDate,
-        public DateTimeImmutable $deliveryDate,
-        public string $currencyCode,
-        public array $seller,
-        public array $buyer,
-        public array $shipTo,
-        public array $payment,
-        public array $lineItems,
-        public array $documentCharges,
-        public array $taxSummaries,
-        public array $totals,
-        public array $notes = [],
+        public readonly string $guidelineId,
+        public readonly string $invoiceTypeCode,
+        public readonly string $invoiceNumber,
+        public readonly string $orderNumber,
+        public readonly DateTimeImmutable $invoiceDate,
+        public readonly DateTimeImmutable $deliveryDate,
+        public readonly string $currencyCode,
+        public readonly array $seller,
+        public readonly array $buyer,
+        public readonly array $shipTo,
+        public readonly array $payment,
+        public readonly array $lineItems,
+        public readonly array $documentCharges,
+        public readonly array $taxSummaries,
+        public readonly array $totals,
+        public readonly array $notes = [],
     ) {
     }
 }
