@@ -28,7 +28,7 @@ final class EInvoicingDcaHookTest extends TestCase
             $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods'],
             $GLOBALS['TL_DCA']['tl_ls_shop_product'],
             $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze'],
-            $GLOBALS['TL_LANG']['ls_contao_merconis_einvoicing'],
+            $GLOBALS['TL_LANG']['lsShopEinvoicing'],
             $GLOBALS['TL_LANG']['tl_lsShopSettings'],
             $GLOBALS['TL_LANG']['tl_member'],
             $GLOBALS['TL_LANG']['tl_member_group'],
@@ -72,7 +72,7 @@ final class EInvoicingDcaHookTest extends TestCase
             $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']
         );
         self::assertSame(
-            ['Firmenname', 'Bitte tragen Sie hier den Firmennamen ein, der in der E-Rechnung als Verkäufername verwendet werden soll.'],
+            ['Firmenname/Händlername', 'Bitte tragen Sie hier den Firmennamen, Händlernamen oder persönlichen Namen ein, der in der E-Rechnung als Verkäufername verwendet werden soll.'],
             $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']['ls_shop_einvoicingSellerName']['label']
         );
         self::assertTrue($GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']['ls_shop_einvoicingSellerName']['eval']['mandatory']);
@@ -91,10 +91,10 @@ final class EInvoicingDcaHookTest extends TestCase
         self::assertSame(35, $creditorIdField['eval']['maxlength']);
 
         $palette = $GLOBALS['TL_DCA']['tl_lsShopSettings']['palettes']['default'];
-        self::assertStringContainsString('{ls_contao_merconis_einvoicing_legend}', $palette);
+        self::assertStringContainsString('{lsShopEinvoicing_legend}', $palette);
         self::assertLessThan(
             strpos($palette, '{euSettings_legend}'),
-            strpos($palette, '{ls_contao_merconis_einvoicing_legend}')
+            strpos($palette, '{lsShopEinvoicing_legend}')
         );
         self::assertStringContainsString(
             'ls_shop_einvoicingSellerCreditorId',
@@ -131,7 +131,7 @@ final class EInvoicingDcaHookTest extends TestCase
             $GLOBALS['TL_DCA']['tl_member']['fields']['lsShopEinvoicingDebtorIban']['label']
         );
         self::assertStringContainsString(
-            '{ls_contao_merconis_einvoicing_legend},lsShopEinvoicingMandateReference,lsShopEinvoicingDebtorIban',
+            '{lsShopEinvoicing_legend},lsShopEinvoicingMandateReference,lsShopEinvoicingDebtorIban',
             $GLOBALS['TL_DCA']['tl_member']['palettes']['default']
         );
     }
@@ -191,7 +191,7 @@ final class EInvoicingDcaHookTest extends TestCase
             $field['label'][1]
         );
         self::assertStringContainsString(
-            '{ls_contao_merconis_einvoicing_legend},einvoicingDeliveryDate',
+            '{lsShopEinvoicing_legend},einvoicingDeliveryDate',
             $GLOBALS['TL_DCA']['tl_ls_shop_orders']['palettes']['default']
         );
     }
@@ -240,16 +240,16 @@ final class EInvoicingDcaHookTest extends TestCase
 
         $palette = $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['palettes']['default'];
         self::assertStringContainsString(
-            '{ls_contao_merconis_einvoicing_legend},einvoicingPaymentMeansCode,einvoicingPaymentTermsDays,einvoicingPaymentTermsNote',
+            '{lsShopEinvoicing_legend},einvoicingPaymentMeansCode,einvoicingPaymentTermsDays,einvoicingPaymentTermsNote',
             $palette
         );
         self::assertGreaterThan(
             strpos($palette, '{type_legend}'),
-            strpos($palette, '{ls_contao_merconis_einvoicing_legend}')
+            strpos($palette, '{lsShopEinvoicing_legend}')
         );
         self::assertLessThan(
             strpos($palette, '{steuersatz_legend}'),
-            strpos($palette, '{ls_contao_merconis_einvoicing_legend}')
+            strpos($palette, '{lsShopEinvoicing_legend}')
         );
     }
 
@@ -303,7 +303,7 @@ final class EInvoicingDcaHookTest extends TestCase
         self::assertSame('Steuersatz wie angegeben', $field['reference']['auto']);
         self::assertSame('Reverse Charge (AE)', $field['reference']['AE']);
         self::assertStringContainsString(
-            '{ls_contao_merconis_einvoicing_legend},einvoicingTaxCategory',
+            '{lsShopEinvoicing_legend},einvoicingTaxCategory',
             $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze']['palettes']['default']
         );
     }

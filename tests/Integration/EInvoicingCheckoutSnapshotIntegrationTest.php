@@ -53,7 +53,7 @@ final class EInvoicingCheckoutSnapshotIntegrationTest extends TestCase
     {
         $hookContents = (string) file_get_contents(self::CHECKOUT_SNAPSHOT_HOOK_FILE);
 
-        self::assertStringContainsString("private const SEPA_DIRECT_DEBIT_CODE = '59';", $hookContents);
+        self::assertStringContainsString('=== EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE', $hookContents);
         self::assertStringContainsString("loadRecordById('tl_member', \$memberId)", $hookContents);
         self::assertStringContainsString('ORDER_MANDATE_REFERENCE_COLUMN', $hookContents);
         self::assertStringContainsString('ORDER_CREDITOR_ID_COLUMN', $hookContents);
