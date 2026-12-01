@@ -22,7 +22,7 @@ enum EInvoicingErrorCode: string
     case OUTPUT_DIRECTORY_NOT_CREATABLE = 'EINVOICING_OUTPUT_DIRECTORY_NOT_CREATABLE';
     case OUTPUT_FILE_NOT_WRITABLE = 'EINVOICING_OUTPUT_FILE_NOT_WRITABLE';
 
-    // Fehlende oder ungültige EN-16931-Werte
+    // Fehlende, ungültige oder nicht unterstützte EN-16931-Werte
     case MISSING_BT_1 = 'EINVOICING_MISSING_BT_1';
     case MISSING_BT_5 = 'EINVOICING_MISSING_BT_5';
     case MISSING_BT_27 = 'EINVOICING_MISSING_BT_27';
@@ -42,8 +42,8 @@ enum EInvoicingErrorCode: string
     case MISSING_BT_80 = 'EINVOICING_MISSING_BT_80';
     case MISSING_BT_81 = 'EINVOICING_MISSING_BT_81';
     case INVALID_BT_81 = 'EINVOICING_INVALID_BT_81';
+    case UNSUPPORTED_BT_81 = 'EINVOICING_UNSUPPORTED_BT_81';
     case MISSING_BT_84 = 'EINVOICING_MISSING_BT_84';
-    case MISSING_BT_87 = 'EINVOICING_MISSING_BT_87';
     case MISSING_BT_89 = 'EINVOICING_MISSING_BT_89';
     case MISSING_BT_90 = 'EINVOICING_MISSING_BT_90';
     case MISSING_BT_91 = 'EINVOICING_MISSING_BT_91';
@@ -82,8 +82,8 @@ enum EInvoicingErrorCode: string
             self::OUTPUT_FILE_NOT_WRITABLE => ['file'],
             self::INVALID_BT_34_1 => ['scheme'],
             self::INVALID_BT_81,
+            self::UNSUPPORTED_BT_81,
             self::MISSING_BT_84,
-            self::MISSING_BT_87,
             self::MISSING_BT_89,
             self::MISSING_BT_90,
             self::MISSING_BT_91 => ['paymentMeansCode'],
