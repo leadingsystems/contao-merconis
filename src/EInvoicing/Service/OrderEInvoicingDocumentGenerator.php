@@ -12,6 +12,8 @@ use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationExcep
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedZugferdDocument;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingEntryPoint;
 use Merconis\Core\ls_shop_generalHelper;
 
 class OrderEInvoicingDocumentGenerator
@@ -21,10 +23,13 @@ class OrderEInvoicingDocumentGenerator
         private readonly Connection $connection,
         private readonly SemanticInvoiceBuilder $semanticInvoiceBuilder,
         private readonly ZugferdDocumentGenerator $documentGenerator,
+        private readonly SepaMandateFallbackResolver $sepaMandateFallbackResolver,
     ) {
     }
 
     /**
+     * @param EInvoicingEntryPoint $entryPoint Einstiegspunkt für das Protokoll beim Zurückschreiben der Mandatsdaten
+     *
      * @throws EInvoicingGenerationException
      * @throws InvoiceValidationException
      */
@@ -33,6 +38,7 @@ class OrderEInvoicingDocumentGenerator
         ?string $invoiceNumber = null,
         ?DateTimeImmutable $invoiceDate = null,
         ?string $visibleHtml = null,
+        EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MANUAL_GENERATION,
     ): GeneratedZugferdDocument {
         $normalizedOrderNumber = trim($orderNumber);
 
@@ -53,11 +59,20 @@ class OrderEInvoicingDocumentGenerator
             $orderId,
             $invoiceNumber ?? $normalizedOrderNumber,
             $invoiceDate,
-            $visibleHtml
+            $visibleHtml,
+            $entryPoint
         );
     }
 
     /**
+     * Erzeugt die E-Rechnung. Fehlen bei SEPA-Lastschrift Mandatsreferenz
+     * oder Käufer-IBAN im Snapshot, wird das Paar des Mitglieds verwendet
+     * und erst nach erfolgreicher Erzeugung in den Snapshot zurückgeschrieben.
+     *
+     * @param EInvoicingEntryPoint $entryPoint Einstiegspunkt für das Protokoll beim Zurückschreiben der Mandatsdaten;
+     *                                         der Default deckt den Nachrichtenversand ab, weil das
+     *                                         Dynamic-Attachment-Script keinen Einstiegspunkt übergibt
+     *
      * @throws EInvoicingGenerationException
      * @throws InvoiceValidationException
      */
@@ -66,23 +81,31 @@ class OrderEInvoicingDocumentGenerator
         string $invoiceNumber,
         ?DateTimeImmutable $invoiceDate = null,
         ?string $visibleHtml = null,
+        EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MESSAGE_DISPATCH,
     ): GeneratedZugferdDocument {
-        $normalizedInvoiceNumber = trim($invoiceNumber);
+        $normalizedInvoiceNumber = $this->normalizeInvoiceNumber($invoiceNumber);
+        $orderData = $this->loadOrderData($orderId);
+        $sepaMandateFallback = $this->sepaMandateFallbackResolver->resolve($orderData);
 
-        if ($normalizedInvoiceNumber === '') {
-            throw EInvoicingGenerationException::forReason(EInvoicingErrorCode::INVOICE_NUMBER_MISSING);
-        }
-
-        $semanticInvoice = $this->buildSemanticInvoiceForOrderId(
-            $orderId,
+        $semanticInvoice = $this->buildSemanticInvoice(
+            $sepaMandateFallback?->applyToOrderData($orderData) ?? $orderData,
             $normalizedInvoiceNumber,
             $invoiceDate
         );
+        $generatedDocument = $this->documentGenerator->generate($semanticInvoice, $visibleHtml);
 
-        return $this->documentGenerator->generate($semanticInvoice, $visibleHtml);
+        if ($sepaMandateFallback !== null) {
+            $this->sepaMandateFallbackResolver->writeBackToOrderSnapshot($sepaMandateFallback, $entryPoint);
+        }
+
+        return $generatedDocument;
     }
 
     /**
+     * Baut die fachliche Rechnungssicht mit demselben Rückgriff auf die
+     * Mandatsdaten des Mitglieds wie `generateForOrderId()`, schreibt aber
+     * nichts in den Snapshot zurück, weil keine E-Rechnung erzeugt wird.
+     *
      * @throws EInvoicingGenerationException
      * @throws InvoiceValidationException
      */
@@ -90,13 +113,28 @@ class OrderEInvoicingDocumentGenerator
         int $orderId,
         string $invoiceNumber,
         ?DateTimeImmutable $invoiceDate = null,
-    ): \LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice {
-        $normalizedInvoiceNumber = trim($invoiceNumber);
+    ): SemanticInvoice {
+        $normalizedInvoiceNumber = $this->normalizeInvoiceNumber($invoiceNumber);
+        $orderData = $this->loadOrderData($orderId);
+        $sepaMandateFallback = $this->sepaMandateFallbackResolver->resolve($orderData);
 
-        if ($normalizedInvoiceNumber === '') {
-            throw EInvoicingGenerationException::forReason(EInvoicingErrorCode::INVOICE_NUMBER_MISSING);
-        }
+        return $this->buildSemanticInvoice(
+            $sepaMandateFallback?->applyToOrderData($orderData) ?? $orderData,
+            $normalizedInvoiceNumber,
+            $invoiceDate
+        );
+    }
 
+    /**
+     * Lädt die Bestellung inklusive Positionen; eigene Methode, damit Tests
+     * die Bestellung ohne Contao-Datenbankschicht bereitstellen können.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws EInvoicingGenerationException
+     */
+    protected function loadOrderData(int $orderId): array
+    {
         $this->framework->initialize();
 
         $orderData = ls_shop_generalHelper::getOrder($orderId, 'id', true);
@@ -108,6 +146,33 @@ class OrderEInvoicingDocumentGenerator
             );
         }
 
+        return $orderData;
+    }
+
+    /**
+     * @throws EInvoicingGenerationException
+     */
+    private function normalizeInvoiceNumber(string $invoiceNumber): string
+    {
+        $normalizedInvoiceNumber = trim($invoiceNumber);
+
+        if ($normalizedInvoiceNumber === '') {
+            throw EInvoicingGenerationException::forReason(EInvoicingErrorCode::INVOICE_NUMBER_MISSING);
+        }
+
+        return $normalizedInvoiceNumber;
+    }
+
+    /**
+     * @param array<string, mixed> $orderData
+     *
+     * @throws InvoiceValidationException
+     */
+    private function buildSemanticInvoice(
+        array $orderData,
+        string $normalizedInvoiceNumber,
+        ?DateTimeImmutable $invoiceDate,
+    ): SemanticInvoice {
         $paymentMethodId = (int) ($orderData['paymentMethod_id'] ?? 0);
         $shippingMethodId = (int) ($orderData['shippingMethod_id'] ?? 0);
         $memberGroupId = (int) ($orderData['memberGroupInfo_id'] ?? 0);

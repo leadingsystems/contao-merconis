@@ -343,7 +343,7 @@ final class SemanticInvoiceBuilderTest extends TestCase
         );
 
         self::assertSame(
-            [[EInvoicingErrorCode::MISSING_BT_87, ['paymentMeansCode' => $meansCode]]],
+            [[EInvoicingErrorCode::UNSUPPORTED_BT_81, ['paymentMeansCode' => $meansCode]]],
             $this->describeFailureReasons($failureReasons)
         );
     }

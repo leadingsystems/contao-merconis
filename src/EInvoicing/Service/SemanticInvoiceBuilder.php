@@ -362,7 +362,7 @@ final class SemanticInvoiceBuilder
 
         if (in_array($meansCode, ['48', '54', '55'], true)) {
             $violations[] = new EInvoicingFailureReason(
-                EInvoicingErrorCode::MISSING_BT_87,
+                EInvoicingErrorCode::UNSUPPORTED_BT_81,
                 ['paymentMeansCode' => $meansCode]
             );
         }
