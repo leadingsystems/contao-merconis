@@ -17,7 +17,7 @@ declare(strict_types=1);
  *
  * - Bootstrapping mit dem Projektverzeichnis der Host-Anwendung (aus der Lage des
  *   Bundles unter `vendor/leadingsystems/contao-merconis/` abgeleitet) und deren
- *   `.env.local` (`APP_SECRET`, `MAILER_DSN`, Pfade der Dynamic-Attachment-Scripts).
+ *   `.env.local` (`APP_SECRET`, `DATABASE_URL`, `MAILER_DSN`).
  * - Request-Kontext für `Controller::convertRelativeUrls()` aus `DDEV_PRIMARY_URL`; das
  *   Script läuft daher nur unter DDEV.
  * - Die E-Mails werden asynchron über den Transport `contao_prio_high` zugestellt. Vor
