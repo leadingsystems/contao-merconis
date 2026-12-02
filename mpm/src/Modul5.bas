@@ -365,7 +365,7 @@ exitHandler:
 
 errHandler:
     csvExportVorabpruefungen = False
-    MsgBox "Error: " & crc32HashErmitteln("csvExportVorabpruefungen"), vbOKOnly
+    MsgBox "Error: " & crc32HashErmitteln("csvExportVorabpruefungen") & " (" & Err.Number & ": " & Err.Description & ")", vbOKOnly
     GoTo exitHandler
 End Function
 
@@ -402,6 +402,10 @@ End Function
 
 Private Function csvExportIstAuswahlwert(ByVal zellwert As Variant, ByVal sprachKey As String) As Boolean
   Dim normZellwert As String
+
+    If IsError(zellwert) Then
+        Exit Function
+    End If
 
     normZellwert = Trim$(CStr(zellwert))
     If normZellwert = "" Then
@@ -442,6 +446,14 @@ End Function
 
 
 Private Function csvExportTrimmedCellValue(ByVal aktuelleZeile As Long, ByVal aktuelleSpalte As Long) As String
+    If aktuelleSpalte <= 0 Then
+        Exit Function
+    End If
+
+    If IsError(Cells(aktuelleZeile, aktuelleSpalte).Value) Then
+        Exit Function
+    End If
+
     csvExportTrimmedCellValue = Trim$(CStr(Cells(aktuelleZeile, aktuelleSpalte).Value))
 End Function
 
