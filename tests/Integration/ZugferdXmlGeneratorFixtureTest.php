@@ -8,6 +8,10 @@ require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
 use DateTimeImmutable;
 use DOMDocument;
 use DOMXPath;
+use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\EInvoicingFieldMapping;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
@@ -29,9 +33,10 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         array $expectedTaxRates,
         string $expectedPaymentMeansCode,
         string $invoiceDate,
+        string $expectedBuyerName = 'LS-Vorname LS-Nachname',
     ): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -41,7 +46,8 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             $taxRates,
             $memberGroup,
             $invoiceNumber,
-            new DateTimeImmutable($invoiceDate)
+            new DateTimeImmutable($invoiceDate),
+            $fieldMapping
         );
 
         $xml = (new ZugferdXmlGenerator())->generate($invoice);
@@ -57,7 +63,7 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         self::assertSame($invoiceNumber, $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:ID)'));
         self::assertSame('380', $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:TypeCode)'));
         self::assertSame('Merconis GmbH', $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:Name)'));
-        self::assertSame('LS-Vorname LS-Nachname', $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:Name)'));
+        self::assertSame($expectedBuyerName, $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:Name)'));
         self::assertSame($expectedPaymentMeansCode, $xpath->evaluate('string(//ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode)'));
         self::assertSame($expectedGrandTotalAmount, $xpath->evaluate('string(//ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:GrandTotalAmount)'));
         self::assertSame((float) $expectedLineItemCount, $xpath->evaluate('count(//ram:IncludedSupplyChainTradeLineItem)'));
@@ -76,6 +82,233 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             $this->canonicalizeXml(EInvoicingFixtureLoader::loadReferenceXml($fixtureId)),
             $this->canonicalizeXml($xml)
         );
+    }
+
+    /**
+     * Gleicht das Referenz-XML gegen die Bestellung ab (Spec 27, Abschnitt 9.3;
+     * Impl 0027, Impl 0028, Impl 0029).
+     *
+     * @dataProvider fixtureProvider
+     */
+    public function testReferenceXmlMatchesOrderSnapshot(string $fixtureId): void
+    {
+        [$orderData] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+
+        $document = new DOMDocument();
+        $document->loadXML(EInvoicingFixtureLoader::loadReferenceXml($fixtureId));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $summationPath = '//ram:SpecifiedTradeSettlementHeaderMonetarySummation/';
+
+        self::assertSame(0.0, $xpath->evaluate('count(//ram:GrossPriceProductTradePrice)'));
+        self::assertSame(1.0, $xpath->evaluate('count(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime)'));
+
+        $grandTotalInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:GrandTotalAmount)'));
+        $duePayableInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:DuePayableAmount)'));
+        $roundingInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:RoundingAmount)'));
+
+        self::assertSame($this->toCents((string) $orderData['invoicedAmount']), $duePayableInCents);
+        self::assertSame($duePayableInCents - $grandTotalInCents, $roundingInCents);
+
+        $expectedTaxInCentsByGroup = $this->expectedOrderTaxInCentsByGroup($orderData);
+        $actualTaxInCentsByGroup = [];
+
+        foreach ($xpath->query('//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax') ?: [] as $taxNode) {
+            $groupKey = $xpath->evaluate('string(ram:CategoryCode)', $taxNode)
+                . '|' . $this->toCents($xpath->evaluate('string(ram:RateApplicablePercent)', $taxNode));
+            $actualTaxInCentsByGroup[$groupKey] = $this->toCents($xpath->evaluate('string(ram:CalculatedAmount)', $taxNode));
+        }
+
+        ksort($expectedTaxInCentsByGroup);
+        ksort($actualTaxInCentsByGroup);
+        self::assertSame($expectedTaxInCentsByGroup, $actualTaxInCentsByGroup);
+
+        $customerNumber = trim((string) ($orderData['customerNr'] ?? ''));
+        $buyerIdentifiers = $this->xpathStrings($xpath, '//ram:BuyerTradeParty/ram:ID');
+
+        self::assertSame(
+            $customerNumber === '' || $customerNumber === '0' ? [] : [$customerNumber],
+            $buyerIdentifiers
+        );
+    }
+
+    /**
+     * Preisarten-Fixtures: Der Modus folgt der Preisart der Bestellung und dem
+     * Befreiungsstatus, nicht dem Preiseingabetyp (Spec 27, Abschnitte 9 und
+     * 12.92 bis 12.94; Impl 0027).
+     *
+     * @dataProvider priceTypeFixtureProvider
+     */
+    public function testReferenceXmlFollowsPriceTypeOfOrder(
+        string $fixtureId,
+        string $expectedInputPriceType,
+        string $expectedOutputPriceType,
+        string $expectedVatExemptionStatus,
+        bool $expectGrossMode,
+        string $expectedRoundingAmount,
+        string $expectedCategoryCode,
+    ): void {
+        [$orderData] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+
+        self::assertSame($expectedInputPriceType, $orderData['inputPriceType']);
+        self::assertSame($expectedOutputPriceType, $orderData['userOutputPriceType']);
+        self::assertSame($expectedVatExemptionStatus, $orderData['einvoicingVatExemptionStatus']);
+
+        $document = new DOMDocument();
+        $document->loadXML(EInvoicingFixtureLoader::loadReferenceXml($fixtureId));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+
+        self::assertSame(
+            $expectedRoundingAmount,
+            $xpath->evaluate('string(//ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:RoundingAmount)')
+        );
+
+        $lineItemNodes = $xpath->query('//ram:IncludedSupplyChainTradeLineItem');
+        $orderItems = array_values($orderData['items']);
+
+        self::assertCount(count($orderItems), $lineItemNodes);
+
+        foreach ($orderItems as $index => $orderItem) {
+            $lineItemNode = $lineItemNodes->item($index);
+            $divisor = $expectGrossMode ? 1 + ((float) $orderItem['taxPercentage']) / 100 : 1;
+
+            self::assertSame(
+                number_format(round(((float) $orderItem['price']) / $divisor, 4), 4, '.', ''),
+                $xpath->evaluate('string(.//ram:NetPriceProductTradePrice/ram:ChargeAmount)', $lineItemNode)
+            );
+            self::assertSame(
+                number_format(round(((float) $orderItem['priceCumulative']) / $divisor, 2), 2, '.', ''),
+                $xpath->evaluate('string(.//ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount)', $lineItemNode)
+            );
+            self::assertSame($expectedCategoryCode, $xpath->evaluate('string(.//ram:ApplicableTradeTax/ram:CategoryCode)', $lineItemNode));
+        }
+
+        $shippingTaxRate = (float) (array_values($orderData['shippingMethod_amountTaxedWith'])[0]['taxRate'] ?? 0);
+        $shippingDivisor = $expectGrossMode ? 1 + $shippingTaxRate / 100 : 1;
+
+        self::assertSame(
+            number_format(round(((float) $orderData['shippingMethod_amount']) / $shippingDivisor, 2), 2, '.', ''),
+            $xpath->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:ActualAmount)')
+        );
+        self::assertSame(
+            $expectedCategoryCode,
+            $xpath->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:CategoryTradeTax/ram:CategoryCode)')
+        );
+    }
+
+    /**
+     * Negatives Fixture zu Fall #23: Der Abgleich mit der Bestellung bricht vor
+     * der XML-Erzeugung ab (Spec 27, Abschnitte 3.7 und 12.96; Impl 0027). Der
+     * Gutschein mindert den Rechnungsbetrag der Bestellung, nicht die
+     * Positionen; die unabhängige Summenprüfung meldet deshalb zusätzlich die
+     * Abweichung in Höhe des Gutscheinwerts.
+     */
+    public function testCouponFixtureIsRejectedBeforeXmlGeneration(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-005');
+
+        self::assertCount(1, $orderData['couponsUsed']);
+        self::assertSame('-10.0000', $orderData['couponsTotalValue']);
+        self::assertSame('11.3000', $orderData['invoicedAmount']);
+
+        $xml = null;
+
+        try {
+            $invoice = (new SemanticInvoiceBuilder())->build(
+                $orderData,
+                $shopSettings,
+                $paymentMethod,
+                $shippingMethod,
+                $taxRates,
+                $memberGroup,
+                'RE-2026-0605',
+                new DateTimeImmutable('2026-12-02'),
+                $fieldMapping
+            );
+            $xml = (new ZugferdXmlGenerator())->generate($invoice);
+        } catch (InvoiceValidationException $validationException) {
+            self::assertSame(
+                [
+                    [EInvoicingErrorCode::UNSUPPORTED_COUPON, []],
+                    [EInvoicingErrorCode::TOTALS_MISMATCH, ['invoicedAmount' => '11.30', 'roundingAmount' => '-10.00']],
+                ],
+                array_map(
+                    static fn (EInvoicingFailureReason $failureReason): array => [$failureReason->code, $failureReason->parameters],
+                    $validationException->failureReasons
+                )
+            );
+            self::assertStringEndsWith('/SemanticInvoiceBuilder.php', $validationException->getFile());
+        }
+
+        self::assertNull($xml);
+    }
+
+    /**
+     * Fall #22: Das abweichende Checkout-Formular ergibt die Käuferdaten nur über
+     * das Mapping des Fixtures (Spec 27, Abschnitte 6.10 und 12.95; Impl 0028).
+     */
+    public function testDeviantCheckoutFormFixtureMapsBuyerData(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-004');
+        $personalData = $orderData['customerData']['personalData'];
+
+        self::assertArrayNotHasKey('street', $personalData);
+        self::assertSame(['LS-Strasse', '123', 'KOM-2026-0815'], [$personalData['strasse'], $personalData['hausnummer'], $personalData['kommission']]);
+        self::assertSame(['strasse', 'hausnummer'], $fieldMapping->formFields('street'));
+        self::assertSame(['kommission'], $fieldMapping->formFields('buyerReference'));
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            $memberGroup,
+            'RE-2026-0604',
+            new DateTimeImmutable('2026-12-02'),
+            $fieldMapping
+        );
+
+        $document = new DOMDocument();
+        $document->loadXML((new ZugferdXmlGenerator())->generate($invoice));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $agreementPath = '//ram:ApplicableHeaderTradeAgreement/';
+        $buyerPath = $agreementPath . 'ram:BuyerTradeParty/';
+
+        self::assertSame('LS-Strasse 123', $xpath->evaluate('string(' . $buyerPath . 'ram:PostalTradeAddress/ram:LineOne)'));
+        self::assertSame('KOM-2026-0815', $xpath->evaluate('string(' . $agreementPath . 'ram:BuyerReference)'));
+        self::assertSame('LS-Firma GmbH', $xpath->evaluate('string(' . $buyerPath . 'ram:Name)'));
+        self::assertSame('LS-Vorname LS-Nachname', $xpath->evaluate('string(' . $buyerPath . 'ram:DefinedTradeContact/ram:PersonName)'));
+        self::assertSame('+49 711 123456', $xpath->evaluate('string(' . $buyerPath . 'ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber)'));
+        self::assertSame('4', $xpath->evaluate('string(' . $buyerPath . 'ram:ID)'));
+
+        try {
+            (new SemanticInvoiceBuilder())->build(
+                $orderData,
+                $shopSettings,
+                $paymentMethod,
+                $shippingMethod,
+                $taxRates,
+                $memberGroup,
+                'RE-2026-0604',
+                new DateTimeImmutable('2026-12-02'),
+                EInvoicingFieldMapping::standard()
+            );
+            self::fail('The standard mapping must not find the street of the deviant checkout form.');
+        } catch (InvoiceValidationException $validationException) {
+            self::assertSame(
+                [EInvoicingErrorCode::MISSING_BT_50],
+                array_map(
+                    static fn (EInvoicingFailureReason $failureReason): EInvoicingErrorCode => $failureReason->code,
+                    $validationException->failureReasons
+                )
+            );
+        }
     }
 
     public function testGeneratesShipToAddressForDeviantShippingAddress(): void
@@ -260,6 +493,49 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         return $values;
     }
 
+    /**
+     * Steuer der Bestellung je Gruppe (Kategorie, Satz): Summe der `tax`-Einträge
+     * aller Steuerklassen, deren Positionen oder Zuschläge in die Gruppe fallen.
+     *
+     * @param array<string, mixed> $orderData
+     *
+     * @return array<string, int>
+     */
+    private function expectedOrderTaxInCentsByGroup(array $orderData): array
+    {
+        $groupKeyByTaxClassId = [];
+
+        foreach ($orderData['items'] as $item) {
+            $groupKeyByTaxClassId[(string) $item['taxClass']] = $item['extendedInfo']['einvoicingTaxCategory']
+                . '|' . $this->toCents((string) $item['taxPercentage']);
+        }
+
+        foreach (['shippingMethod', 'paymentMethod'] as $chargePrefix) {
+            if ($this->toCents((string) ($orderData[$chargePrefix . '_amount'] ?? '0')) <= 0) {
+                continue;
+            }
+
+            foreach ($orderData[$chargePrefix . '_amountTaxedWith'] as $taxClassId => $taxedWith) {
+                $groupKeyByTaxClassId[(string) $taxClassId] = $orderData[$chargePrefix . '_einvoicingTaxCategory']
+                    . '|' . $this->toCents((string) $taxedWith['taxRate']);
+            }
+        }
+
+        $taxInCentsByGroup = [];
+
+        foreach ($groupKeyByTaxClassId as $taxClassId => $groupKey) {
+            $taxInCentsByGroup[$groupKey] = ($taxInCentsByGroup[$groupKey] ?? 0)
+                + $this->toCents((string) ($orderData['tax'][$taxClassId]['taxAmount'] ?? '0'));
+        }
+
+        return $taxInCentsByGroup;
+    }
+
+    private function toCents(string $amount): int
+    {
+        return (int) round((float) $amount * 100);
+    }
+
     private function canonicalizeXml(string $xml): string
     {
         $document = new DOMDocument();
@@ -270,21 +546,35 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string, int, list<string>, string, string}>
+     * @return iterable<string, array{0: string, 1: string, 2: string, 3: int, 4: list<string>, 5: string, 6: string, 7?: string}>
      */
     public static function fixtureProvider(): iterable
     {
-        yield 'fixture-001' => ['S1-EINV-001', 'RE-2026-0001', '11.90', 1, ['19.00'], '58', '2026-10-08'];
-        yield 'fixture-002' => ['S1-EINV-002', 'RE-2026-0002', '132.09', 3, ['19.00'], '58', '2026-10-08'];
-        yield 'fixture-003' => ['S1-EINV-003', 'RE-2026-0003', '22.60', 2, ['19.00', '7.00'], '58', '2026-10-08'];
-        yield 'fixture-004' => ['S2-EINV-006', 'RE-2026-0206', '18.92', 1, ['19.00'], '58', '2026-10-08'];
-        yield 'fixture-005' => ['S2-EINV-010', 'RE-2026-0210', '28.91', 2, ['19.00', '7.00'], '58', '2026-10-08'];
-        yield 'fixture-006' => ['S3-EINV-001', '2026102677', '11.90', 1, ['19.00'], '59', '2026-10-26'];
-        yield 'fixture-007' => ['S3-EINV-002', '2026102678', '11.90', 1, ['19.00'], '68', '2026-10-26'];
-        yield 'fixture-008' => ['S4-EINV-001', 'RE-2026-0401', '10.00', 1, ['0.00'], '58', '2026-10-08'];
-        yield 'fixture-009' => ['S4-EINV-002', 'RE-2026-0402', '11.90', 1, ['19.00'], '58', '2026-10-08'];
-        yield 'fixture-010' => ['S4-EINV-003', 'RE-2026-0403', '10.00', 1, ['0.00'], '58', '2026-10-08'];
-        yield 'fixture-011' => ['S4-EINV-004', 'RE-2026-0404', '10.00', 1, ['0.00'], '58', '2026-10-08'];
-        yield 'fixture-012' => ['S4-EINV-006', 'RE-2026-0406', '10.00', 1, ['0.00'], '58', '2026-10-08'];
+        yield 'fixture-001' => ['S1-EINV-001', 'RE-2026-0001', '11.90', 1, ['19.00'], '58', '2026-12-02'];
+        yield 'fixture-002' => ['S1-EINV-002', 'RE-2026-0002', '132.09', 3, ['19.00'], '58', '2026-12-02'];
+        yield 'fixture-003' => ['S1-EINV-003', 'RE-2026-0003', '22.60', 2, ['19.00', '7.00'], '58', '2026-12-02'];
+        yield 'fixture-004' => ['S2-EINV-006', 'RE-2026-0206', '18.92', 1, ['19.00'], '58', '2026-12-02'];
+        yield 'fixture-005' => ['S2-EINV-010', 'RE-2026-0210', '28.91', 2, ['19.00', '7.00'], '58', '2026-12-02'];
+        yield 'fixture-006' => ['S3-EINV-001', '2026102677', '11.90', 1, ['19.00'], '59', '2026-12-02'];
+        yield 'fixture-007' => ['S3-EINV-002', '2026102678', '11.90', 1, ['19.00'], '68', '2026-12-02'];
+        yield 'fixture-008' => ['S4-EINV-001', 'RE-2026-0401', '10.00', 1, ['0.00'], '58', '2026-12-02'];
+        yield 'fixture-009' => ['S4-EINV-002', 'RE-2026-0402', '11.90', 1, ['19.00'], '58', '2026-12-02'];
+        yield 'fixture-010' => ['S4-EINV-003', 'RE-2026-0403', '10.00', 1, ['0.00'], '58', '2026-12-02'];
+        yield 'fixture-011' => ['S4-EINV-004', 'RE-2026-0404', '10.00', 1, ['0.00'], '58', '2026-12-02'];
+        yield 'fixture-012' => ['S4-EINV-006', 'RE-2026-0406', '10.00', 1, ['0.00'], '58', '2026-12-02'];
+        yield 'fixture-013' => ['S6-EINV-001', 'RE-2026-0601', '45.82', 3, ['19.00', '7.00'], '58', '2026-12-02'];
+        yield 'fixture-014' => ['S6-EINV-002', 'RE-2026-0602', '45.83', 3, ['19.00', '7.00'], '58', '2026-12-02'];
+        yield 'fixture-015' => ['S6-EINV-003', 'RE-2026-0603', '18.01', 2, ['0.00'], '58', '2026-12-02'];
+        yield 'fixture-016' => ['S6-EINV-004', 'RE-2026-0604', '11.90', 1, ['19.00'], '58', '2026-12-02', 'LS-Firma GmbH'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string, bool, string, string}>
+     */
+    public static function priceTypeFixtureProvider(): iterable
+    {
+        yield 'case-19-input-gross-output-net' => ['S6-EINV-001', 'gross', 'net', 'not_exempt_eu', false, '0.00', 'S'];
+        yield 'case-20-output-gross' => ['S6-EINV-002', 'gross', 'gross', 'not_exempt_eu', true, '0.02', 'S'];
+        yield 'case-21-output-gross-exempt' => ['S6-EINV-003', 'gross', 'gross', 'exempt_eu', false, '0.00', 'K'];
     }
 }

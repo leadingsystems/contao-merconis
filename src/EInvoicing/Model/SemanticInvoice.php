@@ -22,6 +22,24 @@ use DateTimeImmutable;
  *   bic: ?string,
  *   email: ?string
  * }
+ * @phpstan-type Buyer array{
+ *   name: string,
+ *   street: string,
+ *   addressLine2: ?string,
+ *   postalCode: string,
+ *   city: string,
+ *   countryCode: string,
+ *   vatId: ?string,
+ *   taxNumber: ?string,
+ *   electronicAddress: ?string,
+ *   electronicAddressScheme: ?string,
+ *   iban: ?string,
+ *   bic: ?string,
+ *   email: ?string,
+ *   identifier: ?string,
+ *   contactName: ?string,
+ *   contactPhone: ?string
+ * }
  * @phpstan-type Payment array{
  *   meansCode: string,
  *   dueDate: ?DateTimeImmutable,
@@ -39,7 +57,6 @@ use DateTimeImmutable;
  *   quantity: float,
  *   unitCode: string,
  *   unitNetAmount: float,
- *   unitGrossAmount: float,
  *   lineNetAmount: float,
  *   taxCategoryCode: string,
  *   taxRate: float,
@@ -71,12 +88,12 @@ use DateTimeImmutable;
  *   taxTotalAmount: float,
  *   grandTotalAmount: float,
  *   duePayableAmount: float,
- *   roundingAmount: float,
- *   totalPrepaidAmount: float
+ *   roundingAmount: float
  * }
  * @phpstan-type ShipTo array{
  *   name: ?string,
  *   street: ?string,
+ *   addressLine2: ?string,
  *   postalCode: ?string,
  *   city: ?string,
  *   countryCode: string
@@ -86,7 +103,7 @@ final class SemanticInvoice
 {
     /**
      * @param Party               $seller
-     * @param Party               $buyer
+     * @param Buyer               $buyer
      * @param ShipTo              $shipTo
      * @param Payment             $payment
      * @param list<LineItem>      $lineItems
@@ -95,6 +112,7 @@ final class SemanticInvoice
      * @param Totals              $totals
      * @param list<string>        $notes
      * @param DateTimeImmutable   $deliveryDate
+     * @param string|null         $buyerReference BT-10
      */
     public function __construct(
         public readonly string $guidelineId,
@@ -113,6 +131,7 @@ final class SemanticInvoice
         public readonly array $taxSummaries,
         public readonly array $totals,
         public readonly array $notes = [],
+        public readonly ?string $buyerReference = null,
     ) {
     }
 }

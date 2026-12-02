@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 
 use Contao\CoreBundle\DataContainer\PaletteManipulator;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
 
 /**
  * DCA-Erweiterungen werden im Core-first-Modus bewusst per Hook
@@ -318,9 +319,10 @@ final class EInvoicingDcaHook
         $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['einvoicingPaymentTermsDays'] = [
             'exclude' => true,
             'label' => $this->fieldLabel(self::PAYMENT_METHODS_TABLE, 'einvoicingPaymentTermsDays'),
+            'default' => PaymentTermsResolver::DEFAULT_TERMS_DAYS_VALUE,
             'inputType' => 'text',
-            'eval' => ['rgxp' => 'digit', 'maxlength' => 5, 'tl_class' => 'w50'],
-            'sql' => "varchar(16) NOT NULL default ''",
+            'eval' => ['mandatory' => true, 'rgxp' => 'digit', 'maxlength' => 5, 'tl_class' => 'w50'],
+            'sql' => "varchar(16) NOT NULL default '0'",
         ];
 
         $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['einvoicingPaymentTermsNote'] = [

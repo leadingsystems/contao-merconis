@@ -65,6 +65,9 @@ services:
       $contaoLogger: '@monolog.logger.contao'
     public: true
   LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
   LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator:

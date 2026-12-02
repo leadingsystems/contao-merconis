@@ -39,7 +39,7 @@ final class SemanticInvoiceBuilderTest extends TestCase
         string $expectedPaymentTermsNote,
     ): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
         self::assertSame('Merconis GmbH', $shopSettings['ls_shop_einvoicingSellerName'] ?? null);
         self::assertSame($expectedPaymentMeansCode, $paymentMethod[EInvoicingSnapshotFields::PAYMENT_METHOD_MEANS_CODE_FIELD] ?? null);
@@ -62,7 +62,8 @@ final class SemanticInvoiceBuilderTest extends TestCase
             $taxRates,
             $memberGroup,
             $invoiceNumber,
-            new DateTimeImmutable('2026-10-08')
+            new DateTimeImmutable('2026-10-08'),
+            $fieldMapping
         );
 
         self::assertSame('urn:cen.eu:en16931:2017', $invoice->guidelineId);
@@ -424,6 +425,109 @@ final class SemanticInvoiceBuilderTest extends TestCase
         self::assertSame('2026-10-08', $invoice->payment['dueDate']?->format('Y-m-d'));
     }
 
+    public function testBuildUsesInvoiceDateAsDueDateForPaymentTermsDaysZero(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S3-EINV-002');
+
+        self::assertSame('0', $paymentMethod['einvoicingPaymentTermsDays']);
+        self::assertSame('', $memberGroup['lsShopEinvoicingPaymentTermsDays']);
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            $memberGroup,
+            '2026102678',
+            new DateTimeImmutable('2026-10-26')
+        );
+
+        self::assertSame('2026-10-26', $invoice->payment['dueDate']?->format('Y-m-d'));
+    }
+
+    public function testBuildPrefersMemberGroupOverrideOverPaymentTermsDaysZero(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S3-EINV-002');
+        $memberGroup['lsShopEinvoicingPaymentTermsDays'] = '30';
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            $memberGroup,
+            '2026102678',
+            new DateTimeImmutable('2026-10-26')
+        );
+
+        self::assertSame('2026-11-25', $invoice->payment['dueDate']?->format('Y-m-d'));
+    }
+
+    public function testBuildOmitsTermsNoteWithoutTextButKeepsDueDate(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S3-EINV-002');
+        $memberGroup['lsShopEinvoicingPaymentTermsNote'] = '';
+        $memberGroup['lsShopEinvoicingPaymentTermsNote_de'] = '';
+        $paymentMethod['einvoicingPaymentTermsNote'] = '';
+        $paymentMethod['einvoicingPaymentTermsNote_de'] = '';
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            $memberGroup,
+            '2026102678',
+            new DateTimeImmutable('2026-10-26')
+        );
+
+        self::assertNull($invoice->payment['termsNote']);
+        self::assertSame('2026-10-26', $invoice->payment['dueDate']?->format('Y-m-d'));
+    }
+
+    public function testBuildUsesInvoiceDateAsDueDateForEmptyPaymentTermsDaysWithoutOverride(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S3-EINV-002');
+        $paymentMethod['einvoicingPaymentTermsDays'] = '';
+        $memberGroup['lsShopEinvoicingPaymentTermsDays'] = '';
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            $memberGroup,
+            '2026102678',
+            new DateTimeImmutable('2026-10-26')
+        );
+
+        self::assertSame('2026-10-26', $invoice->payment['dueDate']?->format('Y-m-d'));
+    }
+
+    public function testBuildUsesInvoiceDateAsDueDateForEmptyPaymentTermsDaysWithoutMemberGroup(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S3-EINV-002');
+        $paymentMethod['einvoicingPaymentTermsDays'] = '';
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            null,
+            '2026102678',
+            new DateTimeImmutable('2026-10-26')
+        );
+
+        self::assertNull($invoice->payment['termsNote']);
+        self::assertSame('2026-10-26', $invoice->payment['dueDate']?->format('Y-m-d'));
+    }
+
     public function testBuildUsesTaxCategoryFromCheckoutSnapshot(): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
@@ -584,12 +688,13 @@ final class SemanticInvoiceBuilderTest extends TestCase
         $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_TAX_CATEGORY_ORDER_KEY] = 'AE';
         $orderData['paymentMethod_amount'] = '5.0000';
         $orderData['paymentMethod_amountTaxedWith'] = [
-            '2' => [
+            '3' => [
                 'taxRate' => '19',
                 'amountTaxedHerewith' => 5,
             ],
         ];
-        $paymentMethod['feeType'] = 'fix';
+        $orderData['tax']['3'] = ['taxRate' => '19', 'taxAmount' => 0.95];
+        $orderData['invoicedAmount'] = '17.8500';
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -813,7 +918,7 @@ final class SemanticInvoiceBuilderTest extends TestCase
         yield 'fixture-003' => ['S1-EINV-003', 'RE-2026-0003', 2, 2, 20.0, 2.6, 22.6, [7.0, 19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
         yield 'fixture-004' => ['S2-EINV-010', 'RE-2026-0210', 2, 2, 20.0, 3.01, 28.91, [7.0, 19.0], '58', 'S', 'DE', 'DE', '12', 'Zahlbar in 12 Tagen.'];
         yield 'fixture-005' => ['S3-EINV-001', '2026102677', 1, 1, 10.0, 1.9, 11.9, [19.0], '59', 'S', 'DE', 'DE', '0', 'Einzug per SEPA-Lastschrift.'];
-        yield 'fixture-006' => ['S3-EINV-002', '2026102678', 1, 1, 10.0, 1.9, 11.9, [19.0], '68', 'S', 'DE', 'DE', '', ''];
+        yield 'fixture-006' => ['S3-EINV-002', '2026102678', 1, 1, 10.0, 1.9, 11.9, [19.0], '68', 'S', 'DE', 'DE', '0', ''];
         yield 'fixture-007' => ['S4-EINV-001', 'RE-2026-0401', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'K', 'FR', 'FR', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
         yield 'fixture-008' => ['S4-EINV-002', 'RE-2026-0402', 1, 1, 10.0, 1.9, 11.9, [19.0], '58', 'S', 'FR', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
         yield 'fixture-009' => ['S4-EINV-003', 'RE-2026-0403', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'G', 'CH', 'CH', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];

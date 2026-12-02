@@ -76,6 +76,48 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
     }
 
     #[DataProvider('languageProvider')]
+    public function testFieldMappingInvalidHasDescriptionsWithAndWithoutKey(string $language): void
+    {
+        $descriptionEntry = $this->loadDescriptionsByCode($language)[EInvoicingErrorCode::FIELD_MAPPING_INVALID->value];
+
+        self::assertTrue(EInvoicingErrorCode::FIELD_MAPPING_INVALID->hasOptionalParameters());
+        self::assertSame(['key'], EInvoicingErrorCode::FIELD_MAPPING_INVALID->parameterNames());
+        self::assertSame([], $this->extractPlaceholders($descriptionEntry['withoutParameters']));
+        self::assertSame(['key'], $this->extractPlaceholders($descriptionEntry['withParameters']));
+
+        foreach ($descriptionEntry as $description) {
+            self::assertStringContainsString(
+                'files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php',
+                $description,
+                $language
+            );
+        }
+    }
+
+    #[DataProvider('languageProvider')]
+    public function testOrderReconciliationCodesHaveDescriptionsWithTheirParameters(string $language): void
+    {
+        $descriptionsByCode = $this->loadDescriptionsByCode($language);
+        $expectedPlaceholdersByCode = [
+            'EINVOICING_ORDER_TAX_MISSING' => ['taxClassId'],
+            'EINVOICING_ORDER_TAX_AMBIGUOUS' => ['taxClassId'],
+            'EINVOICING_UNSUPPORTED_COUPON' => [],
+            'EINVOICING_TOTALS_MISMATCH' => ['invoicedAmount', 'roundingAmount'],
+        ];
+
+        foreach ($expectedPlaceholdersByCode as $code => $expectedPlaceholders) {
+            self::assertSame($expectedPlaceholders, EInvoicingErrorCode::from($code)->parameterNames(), $code);
+            self::assertIsString($descriptionsByCode[$code], $language . ': ' . $code);
+            self::assertSame($expectedPlaceholders, $this->extractPlaceholders($descriptionsByCode[$code]), $language . ': ' . $code);
+        }
+
+        self::assertStringContainsString(
+            $language === 'de' ? 'außerhalb der E-Rechnung' : 'outside the e-invoice',
+            $descriptionsByCode['EINVOICING_UNSUPPORTED_COUPON']
+        );
+    }
+
+    #[DataProvider('languageProvider')]
     public function testMerchantNotificationTextsExistWithTheExpectedPlaceholders(string $language): void
     {
         $notificationTexts = $this->loadLanguageStrings($language)['einvoicingMerchantNotification'];

@@ -3,16 +3,21 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\EInvoicing\Service;
 
-use DateInterval;
 use DateTimeImmutable;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\EInvoicingFieldMapping;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingOrderReconciliation;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Support\LocalizedFieldValueResolver;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
+
+use function LeadingSystems\Helpers\ls_add;
+use function LeadingSystems\Helpers\ls_div;
+use function LeadingSystems\Helpers\ls_mul;
 
 final class SemanticInvoiceBuilder
 {
@@ -28,6 +33,7 @@ final class SemanticInvoiceBuilder
      * @param array<string, mixed>                   $shippingMethod
      * @param array<int|string, array<string, mixed>> $taxRateDataById
      * @param array<string, mixed>|null              $memberGroup
+     * @param EInvoicingFieldMapping|null            $fieldMapping Wirksames Feldmapping der Käuferdaten; ohne Angabe das Standardmapping
      *
      * @throws InvoiceValidationException
      */
@@ -40,14 +46,17 @@ final class SemanticInvoiceBuilder
         ?array $memberGroup,
         string $invoiceNumber,
         DateTimeImmutable $invoiceDate,
+        ?EInvoicingFieldMapping $fieldMapping = null,
     ): SemanticInvoice {
         $violations = [];
+        $fieldMapping ??= EInvoicingFieldMapping::standard();
+        $personalData = $this->arrayValue($this->arrayValue($orderData, 'customerData'), 'personalData');
 
         $invoiceNumber = $this->requireString($invoiceNumber, EInvoicingErrorCode::MISSING_BT_1, $violations);
         $currencyCode = strtoupper($this->requireValue($shopSettings, 'ls_shop_currencyCode', EInvoicingErrorCode::MISSING_BT_5, $violations));
 
         $seller = $this->buildSeller($shopSettings, $violations);
-        $buyer = $this->buildBuyer($orderData, $violations);
+        $buyer = $this->buildBuyer($orderData, $personalData, $fieldMapping, $violations);
         $taxCountry = strtoupper($this->requireString(
             $orderData[EInvoicingSnapshotFields::ORDER_TAX_COUNTRY_ORDER_KEY] ?? null,
             EInvoicingErrorCode::SNAPSHOT_MISSING_TAX_COUNTRY,
@@ -68,14 +77,15 @@ final class SemanticInvoiceBuilder
             $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::SNAPSHOT_INVALID_VAT_EXEMPTION_STATUS);
         }
 
-        $shipTo = $this->buildShipTo($orderData, $taxCountry, $violations);
+        $shipTo = $this->buildShipTo($orderData, $personalData, $fieldMapping, $taxCountry, $violations);
         $payment = $this->buildPayment($orderData, $shopSettings, $paymentMethod, $memberGroup, $invoiceDate, $violations);
         $deliveryDate = $this->resolveDeliveryDate($orderData, $invoiceDate);
 
-        $isGrossMode = $this->isGrossMode($shopSettings, $orderData);
-        $lineItems = $this->buildLineItems($orderData, $isGrossMode, $violations);
-        $documentCharges = $this->buildDocumentCharges($orderData, $paymentMethod, $shippingMethod, $violations);
-        $taxSummaries = $this->buildTaxSummaries($lineItems, $documentCharges);
+        $isGrossMode = $this->isGrossMode($orderData, $vatExemptionStatus);
+        $taxClassIdsByTaxGroup = [];
+        $lineItems = $this->buildLineItems($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $violations);
+        $documentCharges = $this->buildDocumentCharges($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $violations);
+        $taxSummaries = $this->buildTaxSummaries($orderData, $lineItems, $documentCharges, $taxClassIdsByTaxGroup, $violations);
         $totals = $this->buildTotals($orderData, $lineItems, $documentCharges, $taxSummaries);
 
         if ($lineItems === []) {
@@ -86,11 +96,13 @@ final class SemanticInvoiceBuilder
             $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BG_23);
         }
 
+        $couponViolations = EInvoicingOrderReconciliation::findCouponFailureReasons($orderData);
+
         if ($violations !== []) {
-            throw new InvoiceValidationException($violations);
+            throw new InvoiceValidationException([...$violations, ...$couponViolations]);
         }
 
-        return new SemanticInvoice(
+        $semanticInvoice = new SemanticInvoice(
             self::DEFAULT_GUIDELINE_ID,
             self::DEFAULT_INVOICE_TYPE_CODE,
             $invoiceNumber,
@@ -106,8 +118,20 @@ final class SemanticInvoiceBuilder
             $documentCharges,
             $taxSummaries,
             $totals,
-            []
+            [],
+            $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::BUYER_REFERENCE)
         );
+
+        $reconciliationViolations = [
+            ...$couponViolations,
+            ...EInvoicingOrderReconciliation::findTotalsFailureReasons($semanticInvoice),
+        ];
+
+        if ($reconciliationViolations !== []) {
+            throw new InvoiceValidationException($reconciliationViolations);
+        }
+
+        return $semanticInvoice;
     }
 
     /**
@@ -160,32 +184,27 @@ final class SemanticInvoiceBuilder
 
     /**
      * @param array<string, mixed>          $orderData
+     * @param array<string, mixed>          $personalData
      * @param list<EInvoicingFailureReason> $violations
      *
      * @return array<string, mixed>
      */
-    private function buildBuyer(array $orderData, array &$violations): array
-    {
-        $personalData = $this->arrayValue($orderData, 'customerData');
-        $personalData = is_array($personalData['personalData'] ?? null) ? $personalData['personalData'] : [];
-        $originalValues = is_array(($orderData['customerData']['personalData_originalOptionValues'] ?? null))
-            ? $orderData['customerData']['personalData_originalOptionValues']
-            : [];
+    private function buildBuyer(
+        array $orderData,
+        array $personalData,
+        EInvoicingFieldMapping $fieldMapping,
+        array &$violations,
+    ): array {
+        $originalValues = $this->arrayValue($this->arrayValue($orderData, 'customerData'), 'personalData_originalOptionValues');
 
-        $firstName = $this->optionalString($personalData['firstname'] ?? null);
-        $lastName = $this->optionalString($personalData['lastname'] ?? null);
-        $company = $this->optionalString($personalData['company'] ?? null);
+        $company = $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::COMPANY);
+        $personName = $this->joinValues([
+            $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::FIRSTNAME),
+            $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::LASTNAME),
+        ]);
         $countryCode = $this->optionalString($originalValues['country'] ?? null);
 
-        $buyerName = $company;
-
-        if ($buyerName === null) {
-            $buyerName = trim(implode(' ', array_filter([$firstName, $lastName], static fn (?string $value): bool => $value !== null)));
-        }
-
-        if ($buyerName === '') {
-            $buyerName = null;
-        }
+        $buyerName = $company ?? $personName;
 
         if ($buyerName === null) {
             $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_44);
@@ -197,9 +216,22 @@ final class SemanticInvoiceBuilder
 
         return [
             'name' => $buyerName ?? '',
-            'street' => $this->requireString($personalData['street'] ?? null, EInvoicingErrorCode::MISSING_BT_50, $violations),
-            'postalCode' => $this->requireString($personalData['postal'] ?? null, EInvoicingErrorCode::MISSING_BT_53, $violations),
-            'city' => $this->requireString($personalData['city'] ?? null, EInvoicingErrorCode::MISSING_BT_52, $violations),
+            'street' => $this->requireString(
+                $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::STREET),
+                EInvoicingErrorCode::MISSING_BT_50,
+                $violations
+            ),
+            'addressLine2' => $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::ADDRESS_LINE_2),
+            'postalCode' => $this->requireString(
+                $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::POSTAL),
+                EInvoicingErrorCode::MISSING_BT_53,
+                $violations
+            ),
+            'city' => $this->requireString(
+                $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::CITY),
+                EInvoicingErrorCode::MISSING_BT_52,
+                $violations
+            ),
             'countryCode' => strtoupper((string) $countryCode),
             'vatId' => $this->optionalString($personalData['VATID'] ?? null),
             'taxNumber' => null,
@@ -207,21 +239,47 @@ final class SemanticInvoiceBuilder
             'electronicAddressScheme' => null,
             'iban' => null,
             'bic' => null,
-            'email' => $this->optionalString($personalData['email'] ?? null),
+            'email' => $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::EMAIL),
+            'identifier' => $this->resolveBuyerIdentifier($orderData, $personalData, $fieldMapping),
+            'contactName' => $company !== null ? $personName : null,
+            'contactPhone' => $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::PHONE),
         ];
     }
 
     /**
+     * BT-46: Mapping-Eintrag `customerNumber`, ohne Eintrag die Kundennummer
+     * der Bestellung. Gastbestellungen tragen `customerNr` = 0 und haben
+     * keine Kundennummer (`spec/product/10-order-management.md`, Abschnitt 1.2).
+     *
+     * @param array<string, mixed> $orderData
+     * @param array<string, mixed> $personalData
+     */
+    private function resolveBuyerIdentifier(array $orderData, array $personalData, EInvoicingFieldMapping $fieldMapping): ?string
+    {
+        if (!$fieldMapping->usesOrderCustomerNumber()) {
+            return $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::CUSTOMER_NUMBER);
+        }
+
+        $customerNumber = $this->optionalString($orderData['customerNr'] ?? null);
+
+        return $customerNumber === '0' ? null : $customerNumber;
+    }
+
+    /**
      * @param array<string, mixed>          $orderData
+     * @param array<string, mixed>          $personalData
      * @param list<EInvoicingFailureReason> $violations
      *
      * @return array<string, mixed>
      */
-    private function buildShipTo(array $orderData, string $taxCountry, array &$violations): array
-    {
-        $customerData = $this->arrayValue($orderData, 'customerData');
-        $personalData = $this->arrayValue($customerData, 'personalData');
-        $originalValues = $this->arrayValue($customerData, 'personalData_originalOptionValues');
+    private function buildShipTo(
+        array $orderData,
+        array $personalData,
+        EInvoicingFieldMapping $fieldMapping,
+        string $taxCountry,
+        array &$violations,
+    ): array {
+        $originalValues = $this->arrayValue($this->arrayValue($orderData, 'customerData'), 'personalData_originalOptionValues');
         $useAlternativeAddress = $this->isTruthy(
             $originalValues['useDeviantShippingAddress'] ?? $personalData['useDeviantShippingAddress'] ?? null
         );
@@ -249,11 +307,34 @@ final class SemanticInvoiceBuilder
             }
         }
 
+        $addressLine2Key = $useAlternativeAddress
+            ? EInvoicingFieldMapping::ADDRESS_LINE_2_ALTERNATIVE
+            : EInvoicingFieldMapping::ADDRESS_LINE_2;
+
         return [
-            'name' => $this->resolveShipToName($personalData, $useAlternativeAddress),
-            'street' => $this->resolveShipToValue($personalData, 'street', 'street_alternative', $useAlternativeAddress),
-            'postalCode' => $this->resolveShipToValue($personalData, 'postal', 'postal_alternative', $useAlternativeAddress),
-            'city' => $this->resolveShipToValue($personalData, 'city', 'city_alternative', $useAlternativeAddress),
+            'name' => $this->resolveShipToName($personalData, $fieldMapping, $useAlternativeAddress),
+            'street' => $this->resolveShipToValue(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::STREET,
+                EInvoicingFieldMapping::STREET_ALTERNATIVE,
+                $useAlternativeAddress
+            ),
+            'addressLine2' => $this->mappedValue($personalData, $fieldMapping, $addressLine2Key),
+            'postalCode' => $this->resolveShipToValue(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::POSTAL,
+                EInvoicingFieldMapping::POSTAL_ALTERNATIVE,
+                $useAlternativeAddress
+            ),
+            'city' => $this->resolveShipToValue(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::CITY,
+                EInvoicingFieldMapping::CITY_ALTERNATIVE,
+                $useAlternativeAddress
+            ),
             'countryCode' => $shipToCountry,
         ];
     }
@@ -297,23 +378,11 @@ final class SemanticInvoiceBuilder
         }
 
         $language = $this->resolveLanguage($orderData);
-        $memberGroupTermsDays = $memberGroup !== null
-            ? $this->optionalString($memberGroup['lsShopEinvoicingPaymentTermsDays'] ?? null)
-            : null;
-        $memberGroupTermsNote = $memberGroup !== null
-            ? LocalizedFieldValueResolver::resolve($memberGroup, 'lsShopEinvoicingPaymentTermsNote', $language)
-            : null;
-
-        $termsDays = $memberGroupTermsDays
-            ?? $this->optionalString($paymentMethod['einvoicingPaymentTermsDays'] ?? null);
-        $termsNote = $memberGroupTermsNote
-            ?? LocalizedFieldValueResolver::resolve($paymentMethod, 'einvoicingPaymentTermsNote', $language);
-
-        $dueDate = null;
-
-        if ($termsDays !== null && $termsDays !== '') {
-            $dueDate = $invoiceDate->add(new DateInterval('P' . (int) $termsDays . 'D'));
-        }
+        $termsNote = PaymentTermsResolver::resolveTermsNote($memberGroup, $paymentMethod, $language);
+        $dueDate = PaymentTermsResolver::resolveDueDate(
+            $invoiceDate,
+            PaymentTermsResolver::resolveTermsDays($memberGroup, $paymentMethod)
+        );
 
         $iban = $this->optionalString($shopSettings['ls_shop_einvoicingSellerIban'] ?? null);
         $bic = $this->optionalString($shopSettings['ls_shop_einvoicingSellerBic'] ?? null);
@@ -380,14 +449,20 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param array<string, mixed>          $orderData
-     * @param list<EInvoicingFailureReason> $violations
+     * Nettomodus: Preis und Positionsbetrag der Bestellung (Spec 27,
+     * Abschnitt 9.1). Bruttomodus: beide durch (1 + Satz/100) geteilt,
+     * BT-146 auf vier, BT-131 auf zwei Nachkommastellen (Abschnitt 9.2).
+     *
+     * @param array<string, mixed>                       $orderData
+     * @param array<string, array<string, string>>       $taxClassIdsByTaxGroup Steuerklassen je Gruppe (Kategorie, Satz)
+     * @param list<EInvoicingFailureReason>              $violations
      *
      * @return list<array<string, mixed>>
      */
     private function buildLineItems(
         array $orderData,
         bool $isGrossMode,
+        array &$taxClassIdsByTaxGroup,
         array &$violations,
     ): array {
         $lineItems = [];
@@ -435,9 +510,16 @@ final class SemanticInvoiceBuilder
                 continue;
             }
 
-            $lineNetAmount = $this->resolveLineNetAmount($item, $unitPrice, $quantity, $taxRate, $isGrossMode);
-            $unitNetAmount = $isGrossMode ? $this->money($unitPrice / (1 + $taxRate / 100)) : $this->money4($unitPrice);
-            $unitGrossAmount = $isGrossMode ? $this->money4($unitPrice) : $this->money4($unitNetAmount * (1 + $taxRate / 100));
+            $lineAmount = $this->floatValue($item['priceCumulative'] ?? null) ?? (float) ls_mul($unitPrice, $quantity);
+            $lineNetAmount = $isGrossMode ? $this->money($this->netFromGross($lineAmount, $taxRate)) : $this->money($lineAmount);
+            $unitNetAmount = $isGrossMode ? $this->money4($this->netFromGross($unitPrice, $taxRate)) : $this->money4($unitPrice);
+
+            $this->assignTaxClassToTaxGroup(
+                $taxClassIdsByTaxGroup,
+                $taxCategoryCode,
+                $taxRate,
+                (string) ($item['taxClass'] ?? '')
+            );
 
             $lineItems[] = [
                 'lineId' => (string) $lineId,
@@ -446,7 +528,6 @@ final class SemanticInvoiceBuilder
                 'quantity' => $quantity,
                 'unitCode' => $this->resolveUnitCode($item),
                 'unitNetAmount' => $unitNetAmount,
-                'unitGrossAmount' => $unitGrossAmount,
                 'lineNetAmount' => $lineNetAmount,
                 'taxCategoryCode' => $taxCategoryCode,
                 'taxRate' => $taxRate,
@@ -458,17 +539,19 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param array<string, mixed>                    $orderData
-     * @param array<string, mixed>                    $paymentMethod
-     * @param array<string, mixed>          $shippingMethod
-     * @param list<EInvoicingFailureReason> $violations
+     * Quelle der Zuschläge sind die Beträge der Bestellung in deren Preisart,
+     * nicht die Gebühr der Methode (Impl 0027).
+     *
+     * @param array<string, mixed>                 $orderData
+     * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     * @param list<EInvoicingFailureReason>        $violations
      *
      * @return list<array<string, mixed>>
      */
     private function buildDocumentCharges(
         array $orderData,
-        array $paymentMethod,
-        array $shippingMethod,
+        bool $isGrossMode,
+        array &$taxClassIdsByTaxGroup,
         array &$violations,
     ): array {
         $charges = [];
@@ -477,8 +560,9 @@ final class SemanticInvoiceBuilder
             'Zahlungsgebühr',
             $orderData['paymentMethod_amount'] ?? null,
             $orderData['paymentMethod_amountTaxedWith'] ?? null,
-            $paymentMethod,
             $this->optionalString($orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_TAX_CATEGORY_ORDER_KEY] ?? null),
+            $isGrossMode,
+            $taxClassIdsByTaxGroup,
             $violations
         );
 
@@ -490,8 +574,9 @@ final class SemanticInvoiceBuilder
             'Versandkosten',
             $orderData['shippingMethod_amount'] ?? null,
             $orderData['shippingMethod_amountTaxedWith'] ?? null,
-            $shippingMethod,
             $this->optionalString($orderData[EInvoicingSnapshotFields::ORDER_SHIPPING_TAX_CATEGORY_ORDER_KEY] ?? null),
+            $isGrossMode,
+            $taxClassIdsByTaxGroup,
             $violations
         );
 
@@ -503,13 +588,27 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param list<array<string, mixed>> $lineItems
-     * @param list<array<string, mixed>> $documentCharges
+     * BT-116 ist die Summe der Positionsnettobeträge und Zuschläge der Gruppe,
+     * BT-117 die Summe der Steuer der Bestellung über die Steuerklassen der
+     * Gruppe (Spec 27, Abschnitt 9.3). Fehlt der Eintrag einer Steuerklasse
+     * in `tax`, trägt sie bei Satz 0 nichts bei (Impl 0031); bei Satz > 0 und
+     * bei einer Steuerklasse in mehreren Gruppen entsteht kein Modell.
+     *
+     * @param array<string, mixed>                 $orderData
+     * @param list<array<string, mixed>>           $lineItems
+     * @param list<array<string, mixed>>           $documentCharges
+     * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     * @param list<EInvoicingFailureReason>        $violations
      *
      * @return list<array<string, mixed>>
      */
-    private function buildTaxSummaries(array $lineItems, array $documentCharges): array
-    {
+    private function buildTaxSummaries(
+        array $orderData,
+        array $lineItems,
+        array $documentCharges,
+        array $taxClassIdsByTaxGroup,
+        array &$violations,
+    ): array {
         $groups = [];
 
         foreach ($lineItems as $lineItem) {
@@ -550,13 +649,108 @@ final class SemanticInvoiceBuilder
             }
         }
 
-        foreach ($groups as &$group) {
+        $orderTaxByTaxClassId = $this->resolveOrderTaxByTaxClassId($orderData);
+        $ambiguousTaxClassIds = $this->findAmbiguousTaxClassIds($taxClassIdsByTaxGroup);
+
+        foreach ($ambiguousTaxClassIds as $ambiguousTaxClassId) {
+            $violations[] = new EInvoicingFailureReason(
+                EInvoicingErrorCode::ORDER_TAX_AMBIGUOUS,
+                ['taxClassId' => $ambiguousTaxClassId]
+            );
+        }
+
+        foreach ($groups as $groupKey => &$group) {
             $group['taxableAmount'] = $this->money($group['lineTotalBasisAmount'] + $group['allowanceChargeBasisAmount']);
-            $group['taxAmount'] = $this->money($group['taxableAmount'] * $group['taxRate'] / 100);
+            $groupTaxAmount = 0.0;
+
+            foreach ($taxClassIdsByTaxGroup[$groupKey] ?? [] as $taxClassId) {
+                if (in_array($taxClassId, $ambiguousTaxClassIds, true)) {
+                    continue;
+                }
+
+                if (array_key_exists($taxClassId, $orderTaxByTaxClassId)) {
+                    $groupTaxAmount = (float) ls_add($groupTaxAmount, $orderTaxByTaxClassId[$taxClassId]);
+                    continue;
+                }
+
+                if ((float) $group['taxRate'] > 0.0) {
+                    $violations[] = new EInvoicingFailureReason(
+                        EInvoicingErrorCode::ORDER_TAX_MISSING,
+                        ['taxClassId' => $taxClassId]
+                    );
+                }
+            }
+
+            $group['taxAmount'] = $this->money($groupTaxAmount);
         }
         unset($group);
 
         return array_values($groups);
+    }
+
+    /**
+     * Steuerbeträge, die Merconis für die Bestellung je Steuerklasse
+     * berechnet hat (`tax.<Steuerklassen-ID>.taxAmount`).
+     *
+     * @param array<string, mixed> $orderData
+     *
+     * @return array<string, float>
+     */
+    private function resolveOrderTaxByTaxClassId(array $orderData): array
+    {
+        $orderTax = is_array($orderData['tax'] ?? null) ? $orderData['tax'] : [];
+        $orderTaxByTaxClassId = [];
+
+        foreach ($orderTax as $taxClassId => $taxEntry) {
+            $taxAmount = is_array($taxEntry) ? $this->floatValue($taxEntry['taxAmount'] ?? null) : null;
+
+            if ($taxAmount !== null) {
+                $orderTaxByTaxClassId[(string) $taxClassId] = $taxAmount;
+            }
+        }
+
+        return $orderTaxByTaxClassId;
+    }
+
+    /**
+     * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     *
+     * @return list<string>
+     */
+    private function findAmbiguousTaxClassIds(array $taxClassIdsByTaxGroup): array
+    {
+        $taxGroupCountByTaxClassId = [];
+
+        foreach ($taxClassIdsByTaxGroup as $taxClassIds) {
+            foreach ($taxClassIds as $taxClassId) {
+                $taxGroupCountByTaxClassId[$taxClassId] = ($taxGroupCountByTaxClassId[$taxClassId] ?? 0) + 1;
+            }
+        }
+
+        return array_values(array_map(
+            'strval',
+            array_keys(array_filter(
+                $taxGroupCountByTaxClassId,
+                static fn (int $taxGroupCount): bool => $taxGroupCount > 1
+            ))
+        ));
+    }
+
+    /**
+     * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     */
+    private function assignTaxClassToTaxGroup(
+        array &$taxClassIdsByTaxGroup,
+        string $taxCategoryCode,
+        float $taxRate,
+        string $taxClassId,
+    ): void {
+        $taxClassIdsByTaxGroup[$this->taxGroupKey($taxCategoryCode, $taxRate)][$taxClassId] = $taxClassId;
+    }
+
+    private function netFromGross(float $grossAmount, float $taxRate): float
+    {
+        return (float) ls_div($grossAmount, ls_add(1, ls_div($taxRate, 100)));
     }
 
     /**
@@ -603,6 +797,10 @@ final class SemanticInvoiceBuilder
     }
 
     /**
+     * BT-112 = BT-109 + BT-110; BT-115 ist der Rechnungsbetrag der Bestellung;
+     * BT-114 = BT-115 - BT-112 fließt nur in den Zahlbetrag (Spec 27,
+     * Abschnitt 9.3). Ohne Rechnungsbetrag gilt BT-112 als Zahlbetrag.
+     *
      * @param array<string, mixed>    $orderData
      * @param list<array<string, mixed>> $lineItems
      * @param list<array<string, mixed>> $documentCharges
@@ -633,10 +831,9 @@ final class SemanticInvoiceBuilder
             $taxSummaries
         )));
 
-        $grossAmount = $this->floatValue($orderData['invoicedAmount'] ?? null);
-        $expectedGrandTotalAmount = $this->money($taxBasisTotalAmount + $taxTotalAmount);
-        $roundingAmount = $grossAmount === null ? 0.0 : $this->money($grossAmount - $expectedGrandTotalAmount);
-        $grandTotalAmount = $this->money($expectedGrandTotalAmount + $roundingAmount);
+        $grandTotalAmount = $this->money($taxBasisTotalAmount + $taxTotalAmount);
+        $invoicedAmount = $this->floatValue($orderData['invoicedAmount'] ?? null);
+        $duePayableAmount = $invoicedAmount === null ? $grandTotalAmount : $this->money($invoicedAmount);
 
         return [
             'lineTotalAmount' => $lineTotalAmount,
@@ -645,15 +842,16 @@ final class SemanticInvoiceBuilder
             'taxBasisTotalAmount' => $taxBasisTotalAmount,
             'taxTotalAmount' => $taxTotalAmount,
             'grandTotalAmount' => $grandTotalAmount,
-            'duePayableAmount' => $grandTotalAmount,
-            'roundingAmount' => $roundingAmount,
-            'totalPrepaidAmount' => 0.0,
+            'duePayableAmount' => $duePayableAmount,
+            'roundingAmount' => $this->money($duePayableAmount - $grandTotalAmount),
         ];
     }
 
     /**
-     * @param array<string, mixed>          $methodData
-     * @param list<EInvoicingFailureReason> $violations
+     * Ein Zuschlag entsteht nur bei einem Betrag > 0 in der Bestellung.
+     *
+     * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     * @param list<EInvoicingFailureReason>        $violations
      *
      * @return array<string, mixed>|null
      */
@@ -661,14 +859,14 @@ final class SemanticInvoiceBuilder
         string $reason,
         mixed $amountValue,
         mixed $taxedWithValue,
-        array $methodData,
         ?string $taxCategorySnapshot,
+        bool $isGrossMode,
+        array &$taxClassIdsByTaxGroup,
         array &$violations,
     ): ?array {
-        $feeType = $this->optionalString($methodData['feeType'] ?? null);
         $amount = $this->floatValue($amountValue);
 
-        if ($feeType === 'none' || $amount === null || $amount <= 0.0) {
+        if ($amount === null || $amount <= 0.0) {
             return null;
         }
 
@@ -696,9 +894,16 @@ final class SemanticInvoiceBuilder
             return null;
         }
 
+        $this->assignTaxClassToTaxGroup(
+            $taxClassIdsByTaxGroup,
+            $taxCategoryCode,
+            $taxRate,
+            (string) $taxEntry['_taxClassId']
+        );
+
         return [
             'reason' => $reason,
-            'amount' => $this->money($amount),
+            'amount' => $isGrossMode ? $this->money($this->netFromGross($amount, $taxRate)) : $this->money($amount),
             'taxCategoryCode' => $taxCategoryCode,
             'taxRate' => $taxRate,
             'isCharge' => true,
@@ -752,38 +957,24 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param array<string, mixed> $item
-     */
-    private function resolveLineNetAmount(array $item, float $unitPrice, float $quantity, float $taxRate, bool $isGrossMode): float
-    {
-        if ($isGrossMode) {
-            $unitNetAmount = $this->money($unitPrice / (1 + $taxRate / 100));
-
-            return $this->money($unitNetAmount * $quantity);
-        }
-
-        $priceCumulative = $this->floatValue($item['priceCumulative'] ?? null);
-
-        if ($priceCumulative !== null) {
-            return $this->money($priceCumulative);
-        }
-
-        return $this->money($unitPrice * $quantity);
-    }
-
-    /**
-     * @param array<string, mixed> $shopSettings
+     * Bruttomodus genau dann, wenn der Ausgabepreistyp der Bestellung brutto
+     * ist und keine USt-IdNr.-Befreiung vorliegt (Spec 27, Abschnitt 9).
+     * Preiseingabetyp und aktuelle Shop-Konfiguration fließen nicht ein.
+     *
      * @param array<string, mixed> $orderData
      */
-    private function isGrossMode(array $shopSettings, array $orderData): bool
+    private function isGrossMode(array $orderData, string $vatExemptionStatus): bool
     {
-        $priceType = strtolower($this->optionalString($shopSettings['ls_shop_priceType'] ?? null) ?? '');
-        $inputPriceType = strtolower($this->optionalString($orderData['inputPriceType'] ?? null) ?? '');
         $userOutputPriceType = strtolower($this->optionalString($orderData['userOutputPriceType'] ?? null) ?? '');
 
-        return in_array($priceType, ['brutto', 'gross'], true)
-            || $inputPriceType === 'gross'
-            || $userOutputPriceType === 'gross';
+        if ($userOutputPriceType !== 'gross') {
+            return false;
+        }
+
+        return !in_array($vatExemptionStatus, [
+            EInvoicingTaxResolver::VAT_EXEMPTION_STATUS_EXEMPT_EU,
+            EInvoicingTaxResolver::VAT_EXEMPTION_STATUS_EXEMPT_NON_EU,
+        ], true);
     }
 
     /**
@@ -845,19 +1036,36 @@ final class SemanticInvoiceBuilder
     /**
      * @param array<string, mixed> $personalData
      */
-    private function resolveShipToName(array $personalData, bool $useAlternativeAddress): ?string
+    private function resolveShipToName(array $personalData, EInvoicingFieldMapping $fieldMapping, bool $useAlternativeAddress): ?string
     {
-        $company = $this->resolveShipToValue($personalData, 'company', 'company_alternative', $useAlternativeAddress);
+        $company = $this->resolveShipToValue(
+            $personalData,
+            $fieldMapping,
+            EInvoicingFieldMapping::COMPANY,
+            EInvoicingFieldMapping::COMPANY_ALTERNATIVE,
+            $useAlternativeAddress
+        );
 
         if ($company !== null) {
             return $company;
         }
 
-        $firstName = $this->resolveShipToValue($personalData, 'firstname', 'firstname_alternative', $useAlternativeAddress);
-        $lastName = $this->resolveShipToValue($personalData, 'lastname', 'lastname_alternative', $useAlternativeAddress);
-        $name = trim(implode(' ', array_filter([$firstName, $lastName], static fn (?string $value): bool => $value !== null)));
-
-        return $name !== '' ? $name : null;
+        return $this->joinValues([
+            $this->resolveShipToValue(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::FIRSTNAME,
+                EInvoicingFieldMapping::FIRSTNAME_ALTERNATIVE,
+                $useAlternativeAddress
+            ),
+            $this->resolveShipToValue(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::LASTNAME,
+                EInvoicingFieldMapping::LASTNAME_ALTERNATIVE,
+                $useAlternativeAddress
+            ),
+        ]);
     }
 
     /**
@@ -865,19 +1073,51 @@ final class SemanticInvoiceBuilder
      */
     private function resolveShipToValue(
         array $personalData,
+        EInvoicingFieldMapping $fieldMapping,
         string $billingKey,
         string $alternativeKey,
         bool $useAlternativeAddress,
     ): ?string {
         if ($useAlternativeAddress) {
-            $alternativeValue = $this->optionalString($personalData[$alternativeKey] ?? null);
+            $alternativeValue = $this->mappedValue($personalData, $fieldMapping, $alternativeKey);
 
             if ($alternativeValue !== null) {
                 return $alternativeValue;
             }
         }
 
-        return $this->optionalString($personalData[$billingKey] ?? null);
+        return $this->mappedValue($personalData, $fieldMapping, $billingKey);
+    }
+
+    /**
+     * Wert eines Mapping-Schlüssels: Die Formularfelder werden in der
+     * angegebenen Reihenfolge mit Leerzeichen verbunden, leere und in der
+     * Bestellung fehlende Felder übersprungen.
+     *
+     * @param array<string, mixed> $personalData
+     */
+    private function mappedValue(array $personalData, EInvoicingFieldMapping $fieldMapping, string $key): ?string
+    {
+        $formFields = $fieldMapping->formFields($key);
+
+        if ($formFields === null) {
+            return null;
+        }
+
+        return $this->joinValues(array_map(
+            fn (string $formField): ?string => $this->optionalString($personalData[$formField] ?? null),
+            $formFields
+        ));
+    }
+
+    /**
+     * @param list<?string> $values
+     */
+    private function joinValues(array $values): ?string
+    {
+        $values = array_filter($values, static fn (?string $value): bool => $value !== null);
+
+        return $values === [] ? null : implode(' ', $values);
     }
 
     /**

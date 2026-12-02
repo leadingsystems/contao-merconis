@@ -210,7 +210,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       'einvoicingPaymentTermsDays' => 
       array (
         0 => 'Zahlungsziel (Tage)',
-        1 => 'Bitte tragen Sie hier optional die Anzahl der Tage bis zur Fälligkeit für diese Zahlungsart ein.',
+        1 => 'Bitte tragen Sie hier die Anzahl der Tage bis zur Fälligkeit für diese Zahlungsart ein. 0 bedeutet sofort fällig.',
       ),
       'einvoicingPaymentTermsNote' => 
       array (
@@ -2580,6 +2580,15 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_SNAPSHOT_MISSING_BT_81' => 'Der beim Bestellabschluss gespeicherte Zahlungsart-Code (BT-81) fehlt.',
         'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'Für den Zuschlag "{chargeReason}" fehlt die beim Bestellabschluss gespeicherte Steuerkategorie (BT-102).',
         'EINVOICING_SNAPSHOT_MISSING_BT_151' => 'Für die Position {lineId} fehlt die beim Bestellabschluss gespeicherte Steuerkategorie (BT-151).',
+        'EINVOICING_FIELD_MAPPING_INVALID' => 
+        array (
+          'withoutParameters' => 'Die Mapping-Datei für die Käuferdaten (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) kann nicht ausgewertet werden. Sie muss fehlerfrei einbindbar sein und ein Array zurückgeben.',
+          'withParameters' => 'Die Mapping-Datei für die Käuferdaten (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) enthält beim Schlüssel "{key}" einen unbekannten Schlüssel oder einen ungültigen Wert. Erlaubt sind die Schlüssel des Standardmappings mit einem Formularfeldnamen oder einer nicht leeren Liste von Formularfeldnamen; null nur bei optionalen Schlüsseln.',
+        ),
+        'EINVOICING_ORDER_TAX_MISSING' => 'In der Bestellung ist für die Steuerklasse mit der ID {taxClassId} kein Steuerbetrag gespeichert. Die Umsatzsteuer kann deshalb nicht aus der Bestellung übernommen werden.',
+        'EINVOICING_ORDER_TAX_AMBIGUOUS' => 'Die Steuerklasse mit der ID {taxClassId} gilt in der Bestellung für Positionen oder Zuschläge mit unterschiedlicher Steuerkategorie oder unterschiedlichem Steuersatz. Ihr Steuerbetrag lässt sich deshalb keiner Steueraufschlüsselung eindeutig zuordnen.',
+        'EINVOICING_UNSUPPORTED_COUPON' => 'Die Bestellung enthält einen eingelösten Gutschein. Für Bestellungen mit Gutschein wird keine E-Rechnung erzeugt. Bitte erstellen Sie die Rechnung für diese Bestellung außerhalb der E-Rechnung.',
+        'EINVOICING_TOTALS_MISMATCH' => 'Die E-Rechnung weicht um {roundingAmount} vom Rechnungsbetrag der Bestellung ({invoicedAmount}) ab. Zulässig ist eine Rundungsdifferenz von höchstens 0,01 je Position und Zuschlag.',
         'EINVOICING_RUNTIME_ERROR' => 
         array (
           'withoutParameters' => 'Bei der Erzeugung der E-Rechnung ist ein unerwarteter Fehler aufgetreten.',

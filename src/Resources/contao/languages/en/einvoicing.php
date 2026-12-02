@@ -210,7 +210,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       'einvoicingPaymentTermsDays' => 
       array (
         0 => 'Payment terms (days)',
-        1 => 'Please optionally enter the number of days until due date for this payment method here.',
+        1 => 'Please enter the number of days until due date for this payment method here. 0 means due immediately.',
       ),
       'einvoicingPaymentTermsNote' => 
       array (
@@ -2580,6 +2580,15 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_SNAPSHOT_MISSING_BT_81' => 'The checkout snapshot of the payment means code (BT-81) is missing.',
         'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'The checkout snapshot of the VAT category (BT-102) is missing for the charge "{chargeReason}".',
         'EINVOICING_SNAPSHOT_MISSING_BT_151' => 'The checkout snapshot of the VAT category (BT-151) of line item {lineId} is missing.',
+        'EINVOICING_FIELD_MAPPING_INVALID' => 
+        array (
+          'withoutParameters' => 'The buyer data mapping file (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) cannot be evaluated. It must be includable without errors and return an array.',
+          'withParameters' => 'The buyer data mapping file (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) contains an unknown key or an invalid value at key "{key}". Allowed are the keys of the standard mapping with a form field name or a non-empty list of form field names; null only for optional keys.',
+        ),
+        'EINVOICING_ORDER_TAX_MISSING' => 'The order contains no tax amount for the tax class with ID {taxClassId}. The VAT can therefore not be taken from the order.',
+        'EINVOICING_ORDER_TAX_AMBIGUOUS' => 'In the order, the tax class with ID {taxClassId} applies to line items or charges with different VAT categories or rates. Its tax amount can therefore not be assigned to a single VAT breakdown.',
+        'EINVOICING_UNSUPPORTED_COUPON' => 'The order contains a redeemed coupon. No e-invoice is generated for orders with coupons. Please create the invoice for this order outside the e-invoice.',
+        'EINVOICING_TOTALS_MISMATCH' => 'The e-invoice deviates by {roundingAmount} from the invoiced amount of the order ({invoicedAmount}). A rounding difference of at most 0.01 per line item and charge is allowed.',
         'EINVOICING_RUNTIME_ERROR' => 
         array (
           'withoutParameters' => 'An unexpected error occurred during e-invoice generation.',

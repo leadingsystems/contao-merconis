@@ -24,6 +24,7 @@ class OrderEInvoicingDocumentGenerator
         private readonly SemanticInvoiceBuilder $semanticInvoiceBuilder,
         private readonly ZugferdDocumentGenerator $documentGenerator,
         private readonly SepaMandateFallbackResolver $sepaMandateFallbackResolver,
+        private readonly EInvoicingFieldMappingResolver $fieldMappingResolver,
     ) {
     }
 
@@ -164,8 +165,11 @@ class OrderEInvoicingDocumentGenerator
     }
 
     /**
+     * Lädt die Mapping-Datei der Käuferdaten einmal pro Erzeugung.
+     *
      * @param array<string, mixed> $orderData
      *
+     * @throws EInvoicingGenerationException
      * @throws InvoiceValidationException
      */
     private function buildSemanticInvoice(
@@ -173,6 +177,7 @@ class OrderEInvoicingDocumentGenerator
         string $normalizedInvoiceNumber,
         ?DateTimeImmutable $invoiceDate,
     ): SemanticInvoice {
+        $fieldMapping = $this->fieldMappingResolver->resolve();
         $paymentMethodId = (int) ($orderData['paymentMethod_id'] ?? 0);
         $shippingMethodId = (int) ($orderData['shippingMethod_id'] ?? 0);
         $memberGroupId = (int) ($orderData['memberGroupInfo_id'] ?? 0);
@@ -186,7 +191,8 @@ class OrderEInvoicingDocumentGenerator
             $this->loadTaxRatesByIds($taxRateIds),
             $memberGroupId > 0 ? $this->loadRecordById('tl_member_group', $memberGroupId) : null,
             $normalizedInvoiceNumber,
-            $invoiceDate ?? new DateTimeImmutable('now')
+            $invoiceDate ?? new DateTimeImmutable('now'),
+            $fieldMapping
         );
     }
 
@@ -213,7 +219,6 @@ class OrderEInvoicingDocumentGenerator
 
         return [
             'ls_shop_currencyCode' => $config->get('ls_shop_currencyCode'),
-            'ls_shop_priceType' => $config->get('ls_shop_priceType'),
             'ls_shop_country' => $config->get('ls_shop_country'),
             'ls_shop_ownVATID' => $config->get('ls_shop_ownVATID'),
             'ls_shop_ownEmailAddress' => $config->get('ls_shop_ownEmailAddress'),

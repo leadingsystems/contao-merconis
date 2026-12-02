@@ -6,10 +6,10 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 use Contao\Config;
 use Contao\Database;
 use Contao\Date;
-use DateInterval;
 use DateTimeImmutable;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\LocalizedFieldValueResolver;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
 
 /**
  * Als öffentlicher Service registriert, damit `System::importStatic()` die
@@ -44,12 +44,11 @@ final class EInvoicingOrderMessageHook
         $memberGroup = $this->resolveMemberGroup($order);
 
         $language = $this->resolveLanguage($messageModel, $order);
-        $termsDays = $this->optionalString($memberGroup['lsShopEinvoicingPaymentTermsDays'] ?? null)
-            ?? $this->optionalString($paymentMethod['einvoicingPaymentTermsDays'] ?? null);
-        $termsNote = LocalizedFieldValueResolver::resolve($memberGroup, 'lsShopEinvoicingPaymentTermsNote', $language)
-            ?? LocalizedFieldValueResolver::resolve($paymentMethod, 'einvoicingPaymentTermsNote', $language)
-            ?? '';
-        $dueDate = $this->formatDueDate($termsDays);
+        $termsDays = PaymentTermsResolver::resolveTermsDays($memberGroup, $paymentMethod);
+        $termsNote = PaymentTermsResolver::resolveTermsNote($memberGroup, $paymentMethod, $language) ?? '';
+        $dueDate = $this->formatDueDate(
+            PaymentTermsResolver::resolveDueDate(new DateTimeImmutable('now'), $termsDays)
+        );
 
         if (!isset($messageModel['multilanguage']) || !is_array($messageModel['multilanguage'])) {
             return $messageModel;
@@ -63,7 +62,7 @@ final class EInvoicingOrderMessageHook
             $messageModel['multilanguage'][$field] = $this->replacePlaceholders(
                 $messageModel['multilanguage'][$field],
                 [
-                    'einvoicingPaymentTermsDays' => $termsDays ?? '',
+                    'einvoicingPaymentTermsDays' => (string) $termsDays,
                     'einvoicingPaymentTermsNote' => $termsNote,
                     'einvoicingPaymentDueDate' => $dueDate,
                 ]
@@ -94,13 +93,8 @@ final class EInvoicingOrderMessageHook
         return 'en';
     }
 
-    private function formatDueDate(?string $termsDays): string
+    private function formatDueDate(DateTimeImmutable $dueDate): string
     {
-        if ($termsDays === null) {
-            return '';
-        }
-
-        $dueDate = (new DateTimeImmutable('now'))->add(new DateInterval('P' . (int) $termsDays . 'D'));
         $dateFormat = (string) Config::get('dateFormat');
 
         if ($dateFormat === '') {

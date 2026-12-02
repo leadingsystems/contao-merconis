@@ -73,6 +73,51 @@ final class EInvoicingOrderMessageHookTest extends TestCase
         self::assertSame(date('Y-m-d'), $result['multilanguage']['subject']);
     }
 
+    public function testHookFillsPaymentTermsPlaceholdersForPaymentTermsDaysZero(): void
+    {
+        $GLOBALS['TL_CONFIG']['dateFormat'] = 'Y-m-d';
+
+        $hook = new EInvoicingOrderMessageHook(new EInvoicingMessageTypeContext());
+        $order = [
+            'customerLanguage' => 'de',
+            'paymentMethod' => [
+                'einvoicingPaymentTermsDays' => '0',
+                'einvoicingPaymentTermsNote_de' => '',
+            ],
+            'memberGroup' => [
+                'lsShopEinvoicingPaymentTermsDays' => '',
+                'lsShopEinvoicingPaymentTermsNote_de' => '',
+            ],
+        ];
+
+        $result = $hook->beforeSendingOrderMessage($this->createPaymentTermsMessageModel(), $order);
+
+        self::assertSame('0', $result['multilanguage']['content_rawtext']);
+        self::assertSame('[]', $result['multilanguage']['content_html']);
+        self::assertSame(date('Y-m-d'), $result['multilanguage']['subject']);
+    }
+
+    public function testHookFillsPaymentTermsPlaceholdersForEmptyPaymentTermsDaysWithoutOverride(): void
+    {
+        $GLOBALS['TL_CONFIG']['dateFormat'] = 'Y-m-d';
+
+        $hook = new EInvoicingOrderMessageHook(new EInvoicingMessageTypeContext());
+        $order = [
+            'customerLanguage' => 'de',
+            'paymentMethod' => [
+                'einvoicingPaymentTermsDays' => '',
+                'einvoicingPaymentTermsNote_de' => '',
+            ],
+            'memberGroup' => [],
+        ];
+
+        $result = $hook->beforeSendingOrderMessage($this->createPaymentTermsMessageModel(), $order);
+
+        self::assertSame('0', $result['multilanguage']['content_rawtext']);
+        self::assertSame('[]', $result['multilanguage']['content_html']);
+        self::assertSame(date('Y-m-d'), $result['multilanguage']['subject']);
+    }
+
     public function testHookStoresTheMessageTypeOfTheMessageModelForTheOrder(): void
     {
         $messageTypeContext = new EInvoicingMessageTypeContext();
@@ -142,6 +187,21 @@ final class EInvoicingOrderMessageHookTest extends TestCase
                 'subject' => 'Rechnung',
                 'content_html' => '',
                 'content_rawtext' => '',
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function createPaymentTermsMessageModel(): array
+    {
+        return [
+            'messageLanguage' => 'de',
+            'multilanguage' => [
+                'subject' => '##einvoicingPaymentDueDate##',
+                'content_html' => '[##einvoicingPaymentTermsNote##]',
+                'content_rawtext' => '##einvoicingPaymentTermsDays##',
             ],
         ];
     }

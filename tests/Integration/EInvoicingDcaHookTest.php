@@ -149,10 +149,10 @@ final class EInvoicingDcaHookTest extends TestCase
 
         $this->hook->onLoadDataContainer('tl_member_group');
 
-        self::assertSame(
-            "varchar(16) NOT NULL default ''",
-            $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsDays']['sql']
-        );
+        $termsDaysField = $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsDays'];
+        self::assertSame("varchar(16) NOT NULL default ''", $termsDaysField['sql']);
+        self::assertArrayNotHasKey('default', $termsDaysField);
+        self::assertArrayNotHasKey('mandatory', $termsDaysField['eval']);
         self::assertSame(
             "text NULL",
             $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsNote']['sql']
@@ -230,10 +230,6 @@ final class EInvoicingDcaHookTest extends TestCase
         self::assertTrue($field['eval']['chosen']);
         self::assertTrue($field['eval']['includeBlankOption']);
         self::assertTrue($field['eval']['mandatory']);
-        self::assertSame(
-            "varchar(16) NOT NULL default ''",
-            $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['einvoicingPaymentTermsDays']['sql']
-        );
         self::assertTrue(
             $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['einvoicingPaymentTermsNote']['eval']['merconis_multilanguage']
         );
@@ -251,6 +247,29 @@ final class EInvoicingDcaHookTest extends TestCase
             strpos($palette, '{steuersatz_legend}'),
             strpos($palette, '{lsShopEinvoicing_legend}')
         );
+    }
+
+    public function testPaymentMethodsDcaAddsMandatoryPaymentTermsDaysWithDefaultZero(): void
+    {
+        $GLOBALS['TL_LANGUAGE'] = 'de';
+        $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods'] = [
+            'palettes' => [
+                'default' => '{title_legend},title;{steuersatz_legend},dynamicSteuersatzType;',
+            ],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_ls_shop_payment_methods');
+
+        $field = $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['einvoicingPaymentTermsDays'];
+
+        self::assertSame('text', $field['inputType']);
+        self::assertSame("varchar(16) NOT NULL default '0'", $field['sql']);
+        self::assertSame('0', $field['default']);
+        self::assertTrue($field['eval']['mandatory']);
+        self::assertSame('digit', $field['eval']['rgxp']);
+        self::assertSame(5, $field['eval']['maxlength']);
+        self::assertSame('w50', $field['eval']['tl_class']);
     }
 
     public function testProductDcaAddsUnitCodeSelectAfterQuantityUnit(): void

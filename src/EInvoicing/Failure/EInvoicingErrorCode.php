@@ -64,6 +64,17 @@ enum EInvoicingErrorCode: string
     case SNAPSHOT_MISSING_BT_102 = 'EINVOICING_SNAPSHOT_MISSING_BT_102';
     case SNAPSHOT_MISSING_BT_151 = 'EINVOICING_SNAPSHOT_MISSING_BT_151';
 
+    // Mapping-Datei der Käuferdaten ist nicht auswertbar
+    case FIELD_MAPPING_INVALID = 'EINVOICING_FIELD_MAPPING_INVALID';
+
+    // Steuer der Bestellung lässt sich nicht je Steuerkategorie und Satz übernehmen
+    case ORDER_TAX_MISSING = 'EINVOICING_ORDER_TAX_MISSING';
+    case ORDER_TAX_AMBIGUOUS = 'EINVOICING_ORDER_TAX_AMBIGUOUS';
+
+    // Abgleich mit der Bestellung (Spec 27, Abschnitt 3.7)
+    case UNSUPPORTED_COUPON = 'EINVOICING_UNSUPPORTED_COUPON';
+    case TOTALS_MISMATCH = 'EINVOICING_TOTALS_MISMATCH';
+
     // Fehler, die nicht aus der E-Rechnungs-Schicht stammen
     case RUNTIME_ERROR = 'EINVOICING_RUNTIME_ERROR';
 
@@ -95,6 +106,10 @@ enum EInvoicingErrorCode: string
             self::MISSING_BT_152,
             self::MISSING_BT_153,
             self::SNAPSHOT_MISSING_BT_151 => ['lineId'],
+            self::FIELD_MAPPING_INVALID => ['key'],
+            self::ORDER_TAX_MISSING,
+            self::ORDER_TAX_AMBIGUOUS => ['taxClassId'],
+            self::TOTALS_MISMATCH => ['invoicedAmount', 'roundingAmount'],
             self::RUNTIME_ERROR => ['message'],
             default => [],
         };
@@ -107,6 +122,6 @@ enum EInvoicingErrorCode: string
      */
     public function hasOptionalParameters(): bool
     {
-        return $this === self::RUNTIME_ERROR;
+        return $this === self::RUNTIME_ERROR || $this === self::FIELD_MAPPING_INVALID;
     }
 }

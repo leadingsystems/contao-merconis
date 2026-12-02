@@ -10,6 +10,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedZugferdDocument;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver;
@@ -172,7 +173,8 @@ final class EInvoicingGenerationFailureCodesTest extends TestCase
                 $connection,
                 new NullLogger(),
                 new EInvoicingFailureReasonFormatter($framework)
-            )
+            ),
+            new EInvoicingFieldMappingResolver($this->projectDir)
         );
     }
 
