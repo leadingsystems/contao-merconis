@@ -21,6 +21,8 @@ enum EInvoicingErrorCode: string
     case OUTPUT_DIRECTORY_MISSING = 'EINVOICING_OUTPUT_DIRECTORY_MISSING';
     case OUTPUT_DIRECTORY_NOT_CREATABLE = 'EINVOICING_OUTPUT_DIRECTORY_NOT_CREATABLE';
     case OUTPUT_FILE_NOT_WRITABLE = 'EINVOICING_OUTPUT_FILE_NOT_WRITABLE';
+    case INVALID_OUTPUT_FORMAT = 'EINVOICING_INVALID_OUTPUT_FORMAT';
+    case ALREADY_ISSUED = 'EINVOICING_ALREADY_ISSUED';
 
     // Fehlende, ungültige oder nicht unterstützte EN-16931-Werte
     case MISSING_BT_1 = 'EINVOICING_MISSING_BT_1';
@@ -75,6 +77,12 @@ enum EInvoicingErrorCode: string
     case UNSUPPORTED_COUPON = 'EINVOICING_UNSUPPORTED_COUPON';
     case TOTALS_MISMATCH = 'EINVOICING_TOTALS_MISMATCH';
 
+    // Rechnungsnachricht im Nachrichtenversand (Spec 27, Abschnitt 3.9)
+    case ATTACHMENT_NO_FILE = 'EINVOICING_ATTACHMENT_NO_FILE';
+    case ATTACHMENT_RECORD_NOT_USED = 'EINVOICING_ATTACHMENT_RECORD_NOT_USED';
+    case ATTACHMENT_RECORD_MISMATCH = 'EINVOICING_ATTACHMENT_RECORD_MISMATCH';
+    case MESSAGE_DELIVERY_FAILED = 'EINVOICING_MESSAGE_DELIVERY_FAILED';
+
     // Fehler, die nicht aus der E-Rechnungs-Schicht stammen
     case RUNTIME_ERROR = 'EINVOICING_RUNTIME_ERROR';
 
@@ -91,6 +99,8 @@ enum EInvoicingErrorCode: string
             self::ORDER_ID_NOT_FOUND => ['orderId'],
             self::OUTPUT_DIRECTORY_NOT_CREATABLE => ['directory'],
             self::OUTPUT_FILE_NOT_WRITABLE => ['file'],
+            self::INVALID_OUTPUT_FORMAT => ['outputFormat'],
+            self::ALREADY_ISSUED => ['paths'],
             self::INVALID_BT_34_1 => ['scheme'],
             self::INVALID_BT_81,
             self::UNSUPPORTED_BT_81,
@@ -110,6 +120,9 @@ enum EInvoicingErrorCode: string
             self::ORDER_TAX_MISSING,
             self::ORDER_TAX_AMBIGUOUS => ['taxClassId'],
             self::TOTALS_MISMATCH => ['invoicedAmount', 'roundingAmount'],
+            self::ATTACHMENT_NO_FILE,
+            self::ATTACHMENT_RECORD_NOT_USED => ['scriptFile'],
+            self::MESSAGE_DELIVERY_FAILED,
             self::RUNTIME_ERROR => ['message'],
             default => [],
         };

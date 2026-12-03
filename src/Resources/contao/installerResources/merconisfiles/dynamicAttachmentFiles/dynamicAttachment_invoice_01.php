@@ -5,6 +5,9 @@ namespace Merconis\Core;
 use Contao\Controller;
 use Contao\Date;
 use Contao\System;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
+use LeadingSystems\MerconisBundle\EInvoicing\Script\InvoiceAttachmentInterface;
+use LeadingSystems\MerconisBundle\EInvoicing\Script\InvoiceRecordService;
 use TCPDF;
 
 /* ##########################################################################
@@ -16,6 +19,12 @@ use TCPDF;
  * # information is created and saved and then its file path is returned so #
  * # that it can be attached to the email object.                           #
  * #                                                                        #
+ * # The class declares itself as an invoice attachment. Invoice number,    #
+ * # invoice date, delivery date, customer and supplier number, payment     #
+ * # terms, seller accounts and payment reference are taken from the        #
+ * # invoice record of the e-invoicing layer so that they match the         #
+ * # e-invoice of the same message.                                         #
+ * #                                                                        #
  * ##########################################################################
  */
 
@@ -24,9 +33,18 @@ use TCPDF;
  * to worry about any special name restrictions though, everything that's allowed as a php class name
  * will be fine.
  */
-class dynamicAttachment_invoice_01 extends Controller {
+class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachmentInterface {
     private $arrOrder = array();
     private $messageCounterNr = null;
+
+    /** @var SemanticInvoice|null */
+    private $invoiceRecord = null;
+
+    /*
+     * Labels of the invoice record values in the customer language
+     */
+    private $invoiceRecordLabels = array();
+    private $invoiceRecordLabelKeys = array('deliveryDate', 'sellerIdentifier', 'prepaidAmount', 'duePayableAmount', 'dueDate', 'sellerAccounts', 'iban', 'bic', 'accountName', 'remittanceInformation');
 
     // The filename and -path to be used is defined here. The placeholder will be replaced with the messageCounterNr later.
     private $filepath = 'files/merconisfiles/dynamicAttachmentFiles/generatedFiles/';
@@ -42,7 +60,7 @@ class dynamicAttachment_invoice_01 extends Controller {
      * other pages
      */
     private $numItemsPerPage = 22;
-    private $numItemsOnLastPage = 11;
+    private $numItemsOnLastPage = 8;
     private $itemListOffsetTop = 80;
 
     /*
@@ -62,9 +80,10 @@ class dynamicAttachment_invoice_01 extends Controller {
     private $blnShowTaxedWithCompletely = false;
 
     /*
-     * The constructor function takes the order array and the messages counter nr as arguments
+     * The constructor function takes the order array, the messages counter nr and the flexible parameters
+     * of the message model as arguments
      */
-    public function __construct($arrOrder = array(), $messageCounterNr = null) {
+    public function __construct($arrOrder = array(), $messageCounterNr = null, $flex_parameters = array()) {
         parent::__construct();
 
         $this->arrOrder = $arrOrder;
@@ -106,10 +125,26 @@ class dynamicAttachment_invoice_01 extends Controller {
      * The parse function creates a pdf file, saves it and returns its file path
      */
     public function parse() {
-        $savedFilename = null;
+        /*
+         * Without an invoice record no invoice is created and the reason is written to the system log
+         */
+        try {
+            $this->invoiceRecord = System::getContainer()->get(InvoiceRecordService::class)->getInvoiceRecord(
+                $this->arrOrder,
+                is_scalar($this->messageCounterNr) ? (string) $this->messageCounterNr : null
+            );
+        } catch (\Throwable $throwable) {
+            System::getContainer()->get('monolog.logger.contao.error')->error(
+                sprintf('Invoice for order "%s" not created: invoice record not available (%s)', $this->arrOrder['orderNr'] ?? '', $throwable->getMessage())
+            );
+
+            return null;
+        }
+
+        $this->loadInvoiceRecordLabels();
 
         // create a new pdf instance
-        $this->pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true);
+        $this->pdf = $this->createPdf();
 
         /* #################################################
          * Basic PDF settings
@@ -398,11 +433,76 @@ class dynamicAttachment_invoice_01 extends Controller {
             }
 
             $this->pdf->SetFont('helvetica', '', 9);
+
+            $y += 2;
+        }
+
+        /*
+         * A paid invoice additionally shows the amount already paid and an amount due of 0
+         */
+        if ($this->invoiceRecord->payment['paid']) {
+            $y += 4;
+            $this->addTotalsRow($y, $this->invoiceRecordLabels['prepaidAmount'], $this->invoiceRecord->totals['prepaidAmount'], $strBorder);
+
+            $y += 4;
+            $this->addTotalsRow($y, $this->invoiceRecordLabels['duePayableAmount'], $this->invoiceRecord->totals['duePayableAmount'], $strBorder);
+        }
+
+        /*
+         * Payment terms and due date or, for a paid invoice, the fixed text without a due date
+         */
+        $y += 10;
+
+        if ($this->invoiceRecord->payment['termsNote'] !== null) {
+            $this->pdf->MultiCell(201 - $this->leftIndention, 4, html_entity_decode($this->invoiceRecord->payment['termsNote'], ENT_COMPAT, 'UTF-8'), 0, 'L', false, 1, $this->leftIndention, $y, true);
+            $y = $this->pdf->GetY();
+        }
+
+        if ($this->invoiceRecord->payment['dueDate'] !== null) {
+            $this->pdf->SetXY($this->leftIndention, $y, true);
+            $this->pdf->Cell(201 - $this->leftIndention, 4, $this->invoiceRecordLabels['dueDate'].': '.$this->formatDate($this->invoiceRecord->payment['dueDate']));
+            $y += 4;
         }
 
         if ($this->arrOrder['paymentMethod_additionalInfo_customerLanguage']) {
-            $y += 10;
-            $this->pdf->writeHTMLCell(201 - $this->leftIndention, 50, $this->leftIndention, $y, html_entity_decode($this->arrOrder['paymentMethod_additionalInfo_customerLanguage'], ENT_COMPAT, 'UTF-8'));
+            $y += 4;
+            $this->pdf->writeHTMLCell(201 - $this->leftIndention, 0, $this->leftIndention, $y, html_entity_decode($this->arrOrder['paymentMethod_additionalInfo_customerLanguage'], ENT_COMPAT, 'UTF-8'), 0, 1);
+            $y = $this->pdf->GetY();
+        }
+
+        /*
+         * The invoice record contains seller accounts only for the payment means codes 30, 42 and 58.
+         * The payment reference is shown once and only together with the accounts.
+         */
+        if ($this->invoiceRecord->payment['sellerAccounts']) {
+            $y += 4;
+
+            $this->pdf->SetFont('helvetica', 'B', 9);
+            $this->pdf->SetXY($this->leftIndention, $y, true);
+            $this->pdf->Cell(201 - $this->leftIndention, 4, $this->invoiceRecordLabels['sellerAccounts']);
+            $this->pdf->SetFont('helvetica', '', 9);
+
+            foreach ($this->invoiceRecord->payment['sellerAccounts'] as $sellerAccount) {
+                $y += 4;
+
+                $accountDetails = array($this->invoiceRecordLabels['iban'].': '.$sellerAccount->iban);
+
+                if ($sellerAccount->bic !== null) {
+                    $accountDetails[] = $this->invoiceRecordLabels['bic'].': '.$sellerAccount->bic;
+                }
+
+                if ($sellerAccount->accountName !== null) {
+                    $accountDetails[] = $this->invoiceRecordLabels['accountName'].': '.html_entity_decode($sellerAccount->accountName, ENT_COMPAT, 'UTF-8');
+                }
+
+                $this->pdf->SetXY($this->leftIndention, $y, true);
+                $this->pdf->Cell(201 - $this->leftIndention, 4, implode(', ', $accountDetails), 0, 0, '', false, '', 1);
+            }
+
+            $y += 4;
+
+            $this->pdf->SetXY($this->leftIndention, $y, true);
+            $this->pdf->Cell(201 - $this->leftIndention, 4, $this->invoiceRecordLabels['remittanceInformation'].': '.html_entity_decode($this->invoiceRecord->payment['remittanceInformation'], ENT_COMPAT, 'UTF-8'), 0, 0, '', false, '', 1);
         }
 
         /* #################################################
@@ -450,29 +550,33 @@ class dynamicAttachment_invoice_01 extends Controller {
         $this->pdf->SetXY($this->infoBlockLeftPosition, 38, true);
         $this->pdf->Cell(0, 0, html_entity_decode($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText076'], ENT_COMPAT, 'UTF-8'));
         $this->pdf->SetFont('helvetica', '', 9);
-        $this->pdf->SetXY($this->infoBlockLeftPosition, 44, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText077'], ENT_COMPAT, 'UTF-8'));
-        $this->pdf->SetXY($this->infoBlockLeftPosition + 20, 44, true);
-        $this->pdf->Cell(0, 0, $this->messageCounterNr);
-        $this->pdf->SetXY($this->infoBlockLeftPosition, 48, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText078'], ENT_COMPAT, 'UTF-8'));
-        $this->pdf->SetXY($this->infoBlockLeftPosition + 20, 48, true);
-        $this->pdf->Cell(0, 0, Date::parse($GLOBALS['TL_CONFIG']['dateFormat'], time()));
 
-        $this->pdf->SetXY($this->infoBlockLeftPosition, 52, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText079'], ENT_COMPAT, 'UTF-8'));
-        $this->pdf->SetXY($this->infoBlockLeftPosition + 20, 52, true);
-        $this->pdf->Cell(0, 0, $this->arrOrder['customerNr'] ? $this->arrOrder['customerNr'] : '-');
+        /*
+         * Invoice number, dates, customer number and supplier number come from the invoice record.
+         * Without a customer number "-" is shown, without a supplier number the row is omitted.
+         */
+        $infoBlockY = 44;
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText077'], $this->invoiceRecord->invoiceNumber);
 
-        $this->pdf->SetXY($this->infoBlockLeftPosition, 56, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText083'], ENT_COMPAT, 'UTF-8'));
-        $this->pdf->SetXY($this->infoBlockLeftPosition + 20, 56, true);
-        $this->pdf->Cell(0, 0, $this->arrOrder['orderNr']);
+        $infoBlockY += 4;
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText078'], $this->formatDate($this->invoiceRecord->invoiceDate));
 
-        $this->pdf->SetXY($this->infoBlockLeftPosition, 64, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText080'], ENT_COMPAT, 'UTF-8'));
-        $this->pdf->SetXY($this->infoBlockLeftPosition + 20, 64, true);
-        $this->pdf->Cell(0, 0, html_entity_decode(sprintf($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText081'], $this->numCurrentPage, $this->numPages), ENT_COMPAT, 'UTF-8'));
+        $infoBlockY += 4;
+        $this->addInfoBlockRow($infoBlockY, $this->invoiceRecordLabels['deliveryDate'], $this->formatDate($this->invoiceRecord->deliveryDate));
+
+        $infoBlockY += 4;
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText079'], $this->invoiceRecord->buyer['identifier'] ?? '-');
+
+        if ($this->invoiceRecord->seller['identifier'] !== null) {
+            $infoBlockY += 4;
+            $this->addInfoBlockRow($infoBlockY, $this->invoiceRecordLabels['sellerIdentifier'], $this->invoiceRecord->seller['identifier']);
+        }
+
+        $infoBlockY += 4;
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText083'], $this->arrOrder['orderNr']);
+
+        $infoBlockY += 8;
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText080'], sprintf($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText081'], $this->numCurrentPage, $this->numPages));
 
 
         if (!$skipTableHeadline) {
@@ -504,5 +608,48 @@ class dynamicAttachment_invoice_01 extends Controller {
             $this->pdf->SetFillColor(255, 255, 255);
             $this->pdf->SetTextColor(0, 0, 0);
         }
+    }
+
+    /*
+     * Override this function in order to use a differently configured pdf instance
+     */
+    protected function createPdf() {
+        return new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true);
+    }
+
+    /*
+     * The labels of the invoice record values come from the e-invoicing language file in the customer language
+     */
+    private function loadInvoiceRecordLabels() {
+        $language = isset($this->arrOrder['customerLanguage']) && $this->arrOrder['customerLanguage'] ? $this->arrOrder['customerLanguage'] : 'en';
+        $translator = System::getContainer()->get('translator');
+
+        foreach ($this->invoiceRecordLabelKeys as $labelKey) {
+            $this->invoiceRecordLabels[$labelKey] = $translator->trans('lsShopEinvoicing.MSC.ls_contao-merconis.einvoicingStandardInvoice.'.$labelKey, array(), 'contao_einvoicing', $language);
+        }
+    }
+
+    private function addInfoBlockRow($y, $label, $value) {
+        $this->pdf->SetXY($this->infoBlockLeftPosition, $y, true);
+        $this->pdf->Cell(19, 0, html_entity_decode($label, ENT_COMPAT, 'UTF-8'), 0, 0, '', false, '', 1);
+        $this->pdf->SetXY($this->infoBlockLeftPosition + 20, $y, true);
+        $this->pdf->Cell(0, 0, html_entity_decode($value, ENT_COMPAT, 'UTF-8'));
+    }
+
+    private function addTotalsRow($y, $label, $amount, $strBorder) {
+        $this->pdf->SetXY($this->leftIndention, $y, true);
+        $this->pdf->Cell(153 - $this->leftIndention, 4, $label, $strBorder);
+
+        $this->pdf->SetXY(153, $y, true);
+        $this->pdf->Cell(28, 4, ls_shop_generalHelper::outputPrice($amount), $strBorder, 0, 'R');
+
+        if ($this->blnShowTaxColumn) {
+            $this->pdf->SetXY(181, $y, true);
+            $this->pdf->Cell(20, 4, '', $strBorder, 0, 'R');
+        }
+    }
+
+    private function formatDate(\DateTimeInterface $date) {
+        return Date::parse($GLOBALS['TL_CONFIG']['dateFormat'], $date->getTimestamp());
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
 use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingDcaHook;
+use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallbacks;
 use PHPUnit\Framework\TestCase;
 
 final class EInvoicingDcaHookTest extends TestCase
@@ -11,6 +12,7 @@ final class EInvoicingDcaHookTest extends TestCase
     private const CONFIG_FILE = __DIR__ . '/../../src/Resources/contao/config/config.php';
     private const LANGUAGE_FILE_DE = __DIR__ . '/../../src/Resources/contao/languages/de/einvoicing.php';
     private const LANGUAGE_FILE_EN = __DIR__ . '/../../src/Resources/contao/languages/en/einvoicing.php';
+    private const CORE_PAYMENT_METHODS_LANGUAGE_FILE_DE = __DIR__ . '/../../src/Resources/contao/languages/de/tl_ls_shop_payment_methods.php';
 
     private EInvoicingDcaHook $hook;
 
@@ -102,6 +104,165 @@ final class EInvoicingDcaHookTest extends TestCase
         );
     }
 
+    public function testShopSettingsDcaAddsAccountsSupplierNumberRemittanceTemplateAndPaidStatusFields(): void
+    {
+        $GLOBALS['TL_LANGUAGE'] = 'de';
+        $GLOBALS['TL_DCA']['tl_lsShopSettings'] = [
+            'palettes' => [
+                'default' => '{basic_legend},ls_shop_country;{euSettings_legend},ls_shop_ownVATID;',
+            ],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_lsShopSettings');
+
+        $fields = $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields'];
+
+        $accountsField = $fields['ls_shop_einvoicingSellerAccounts'];
+        self::assertSame('text', $accountsField['inputType']);
+        self::assertSame('Verkäuferkonten', $accountsField['label'][0]);
+        self::assertStringContainsString('IBAN (Pflicht), BIC und Kontoinhaber (optional)', $accountsField['label'][1]);
+        self::assertTrue($accountsField['eval']['decodeEntities']);
+        self::assertStringContainsString(
+            'merconis-component-autostart--merconisWidgetMultiText',
+            $accountsField['eval']['tl_class']
+        );
+        self::assertSame(
+            [
+                'arr_fields' => [
+                    ['type' => 'text', 'label' => 'IBAN'],
+                    ['type' => 'text', 'label' => 'BIC'],
+                    ['type' => 'text', 'label' => 'Kontoinhaber'],
+                ],
+                'cssClass' => '',
+            ],
+            json_decode($accountsField['eval']['data-merconis-widget-options'], true, 512, JSON_THROW_ON_ERROR)
+        );
+        self::assertSame(
+            [[EInvoicingShopSettingsCallbacks::class, 'validateSellerAccounts']],
+            $accountsField['save_callback']
+        );
+
+        $supplierNumberField = $fields['ls_shop_einvoicingSellerIdentifier'];
+        self::assertSame('text', $supplierNumberField['inputType']);
+        self::assertSame('Lieferantennummer', $supplierNumberField['label'][0]);
+        self::assertStringContainsString('BT-29', $supplierNumberField['label'][1]);
+        self::assertArrayNotHasKey('save_callback', $supplierNumberField);
+
+        $remittanceTemplateField = $fields['ls_shop_einvoicingRemittanceTemplate'];
+        self::assertSame('text', $remittanceTemplateField['inputType']);
+        self::assertSame('Vorlage für den Verwendungszweck', $remittanceTemplateField['label'][0]);
+        self::assertSame(
+            [[EInvoicingShopSettingsCallbacks::class, 'loadRemittanceTemplate']],
+            $remittanceTemplateField['load_callback']
+        );
+        self::assertSame(
+            [[EInvoicingShopSettingsCallbacks::class, 'validateRemittanceTemplate']],
+            $remittanceTemplateField['save_callback']
+        );
+
+        $paidStatusDimensionField = $fields['ls_shop_einvoicingPaidStatusDimension'];
+        self::assertSame('select', $paidStatusDimensionField['inputType']);
+        self::assertSame(['1', '2', '3', '4', '5'], $paidStatusDimensionField['options']);
+        self::assertSame('Status 3', $paidStatusDimensionField['reference']['3']);
+        self::assertTrue($paidStatusDimensionField['eval']['includeBlankOption']);
+        self::assertSame('keine Festlegung', $paidStatusDimensionField['eval']['blankOptionLabel']);
+        self::assertTrue($paidStatusDimensionField['eval']['submitOnChange']);
+        self::assertSame(
+            [[EInvoicingShopSettingsCallbacks::class, 'resetPaidStatusValuesOnDimensionChange']],
+            $paidStatusDimensionField['save_callback']
+        );
+
+        $paidStatusValuesField = $fields['ls_shop_einvoicingPaidStatusValues'];
+        self::assertSame('checkbox', $paidStatusValuesField['inputType']);
+        self::assertTrue($paidStatusValuesField['eval']['multiple']);
+        self::assertSame(
+            [EInvoicingShopSettingsCallbacks::class, 'getPaidStatusValueOptions'],
+            $paidStatusValuesField['options_callback']
+        );
+        self::assertSame('Statuswerte "bezahlt"', $paidStatusValuesField['label'][0]);
+        self::assertStringContainsString(
+            'Setzen Sie einen dieser Werte erst nach geprüftem Zahlungseingang; die E-Rechnung weist die Rechnung dann als bezahlt aus.',
+            $paidStatusValuesField['label'][1]
+        );
+
+        self::assertStringContainsString(
+            '{lsShopEinvoicing_legend},ls_shop_einvoicingSellerName,ls_shop_einvoicingSellerStreet,'
+            . 'ls_shop_einvoicingSellerPostalCode,ls_shop_einvoicingSellerCity,ls_shop_einvoicingSellerTaxNumber,'
+            . 'ls_shop_einvoicingSellerElectronicAddress,ls_shop_einvoicingSellerElectronicAddressScheme,'
+            . 'ls_shop_einvoicingSellerAccounts,'
+            . 'ls_shop_einvoicingSellerCreditorId,ls_shop_einvoicingSellerIdentifier,'
+            . 'ls_shop_einvoicingRemittanceTemplate,ls_shop_einvoicingPaidStatusDimension,'
+            . 'ls_shop_einvoicingPaidStatusValues;',
+            $GLOBALS['TL_DCA']['tl_lsShopSettings']['palettes']['default']
+        );
+        self::assertArrayNotHasKey('ls_shop_einvoicingSellerIban', $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']);
+        self::assertArrayNotHasKey('ls_shop_einvoicingSellerBic', $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']);
+    }
+
+    public function testShopSettingsDcaUsesEnglishAccountColumnLabels(): void
+    {
+        $GLOBALS['TL_LANGUAGE'] = 'en';
+        $GLOBALS['TL_DCA']['tl_lsShopSettings'] = [
+            'palettes' => [
+                'default' => '{basic_legend},ls_shop_country;{euSettings_legend},ls_shop_ownVATID;',
+            ],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_lsShopSettings');
+
+        $widgetOptions = json_decode(
+            $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']['ls_shop_einvoicingSellerAccounts']['eval']['data-merconis-widget-options'],
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        self::assertSame(['IBAN', 'BIC', 'Account holder'], array_column($widgetOptions['arr_fields'], 'label'));
+        self::assertSame(
+            'no definition',
+            $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']['ls_shop_einvoicingPaidStatusDimension']['eval']['blankOptionLabel']
+        );
+    }
+
+    public function testPaymentMethodsDcaSetsExplanationTextsAndKeepsCoreLabelOfAdditionalInfo(): void
+    {
+        $GLOBALS['TL_LANGUAGE'] = 'de';
+        $GLOBALS['TL_LANG']['tl_ls_shop_payment_methods']['additionalInfo'] = ['Zusätzliche Information (z. B. Zahlungsbedingung)'];
+        $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods'] = [
+            'palettes' => [
+                'default' => '{title_legend},title;{steuersatz_legend},dynamicSteuersatzType;{afterCheckout_legend},infoAfterCheckout,additionalInfo;',
+            ],
+            'fields' => [
+                'additionalInfo' => [
+                    'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_payment_methods']['additionalInfo'],
+                    'inputType' => 'textarea',
+                ],
+            ],
+        ];
+        $languageFileBefore = (string) file_get_contents(self::CORE_PAYMENT_METHODS_LANGUAGE_FILE_DE);
+
+        $this->hook->onLoadDataContainer('tl_ls_shop_payment_methods');
+
+        $additionalInfoLabel = $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['additionalInfo']['label'];
+        self::assertSame('Zusätzliche Information (z. B. Zahlungsbedingung)', $additionalInfoLabel[0]);
+        self::assertSame(
+            'Erscheint auf der Standard-PDF-Rechnung. Bitte machen Sie hier keine Angaben zu Zahlungsziel, Fälligkeit oder Bankverbindung; diese kommen aus den E-Rechnungsfeldern dieser Zahlungsart und den Verkäuferkonten in den Grundeinstellungen.',
+            $additionalInfoLabel[1]
+        );
+        self::assertStringContainsString(
+            'Der Rechnungsbetrag wird über PayPal beglichen. Ist die Zahlung abgeschlossen, ist keine weitere Zahlung erforderlich.',
+            $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['einvoicingPaymentTermsNote']['label'][1]
+        );
+        self::assertStringContainsString(
+            'Zahlungsziel bei 0 Tagen',
+            $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['einvoicingPaymentTermsNote']['label'][1]
+        );
+        self::assertSame($languageFileBefore, (string) file_get_contents(self::CORE_PAYMENT_METHODS_LANGUAGE_FILE_DE));
+        self::assertStringNotContainsString('additionalInfoExplanation', $languageFileBefore);
+    }
+
     public function testMemberDcaAddsSepaFieldsInDedicatedLegend(): void
     {
         $GLOBALS['TL_LANGUAGE'] = 'de';
@@ -136,34 +297,28 @@ final class EInvoicingDcaHookTest extends TestCase
         );
     }
 
-    public function testMemberGroupDcaAddsMultilingualOverrideFields(): void
+    public function testMemberGroupDcaIsNotExtendedAndHasNoLanguageKeys(): void
     {
         $GLOBALS['TL_LANGUAGE'] = 'de';
-        $GLOBALS['TL_DCA']['tl_member_group'] = [
+        $memberGroupDca = [
             'config' => [],
             'palettes' => [
                 'default' => '{redirect_legend},disable,start,stop;{lsShop_legend},lsShopStandardPaymentMethod;',
             ],
             'fields' => [],
         ];
+        $GLOBALS['TL_DCA']['tl_member_group'] = $memberGroupDca;
 
         $this->hook->onLoadDataContainer('tl_member_group');
 
-        $termsDaysField = $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsDays'];
-        self::assertSame("varchar(16) NOT NULL default ''", $termsDaysField['sql']);
-        self::assertArrayNotHasKey('default', $termsDaysField);
-        self::assertArrayNotHasKey('mandatory', $termsDaysField['eval']);
-        self::assertSame(
-            "text NULL",
-            $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsNote']['sql']
-        );
-        self::assertTrue(
-            $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsNote']['eval']['merconis_multilanguage']
-        );
-        self::assertStringContainsString(
-            'lsShopEinvoicingPaymentTermsDays,lsShopEinvoicingPaymentTermsNote',
-            $GLOBALS['TL_DCA']['tl_member_group']['palettes']['default']
-        );
+        self::assertSame($memberGroupDca, $GLOBALS['TL_DCA']['tl_member_group']);
+
+        foreach ([self::LANGUAGE_FILE_DE, self::LANGUAGE_FILE_EN] as $languageFile) {
+            $contents = (string) file_get_contents($languageFile);
+
+            self::assertStringNotContainsString("'tl_member_group'", $contents);
+            self::assertStringNotContainsString('lsShopEinvoicingPaymentTerms', $contents);
+        }
     }
 
     public function testOrdersDcaAddsOptionalDeliveryDateOverrideField(): void

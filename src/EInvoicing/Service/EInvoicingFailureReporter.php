@@ -10,24 +10,35 @@ use Contao\Email;
 use Contao\Idna;
 use Contao\Validator;
 use Doctrine\DBAL\Connection;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatch;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatchContext;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchOutcome;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchResult;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonMapper;
 use Merconis\Core\ls_shop_languageHelper;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Meldet gescheiterte E-Rechnungs-Erzeugungen je nach Einstiegspunkt
- * (`spec/product/27-e-invoicing.md`, Abschnitt 3.6):
+ * Meldet gescheiterte E-Rechnungs-Erzeugungen und Rechnungsnachrichten je
+ * nach Einstiegspunkt (`spec/product/27-e-invoicing.md`, Abschnitte 3.6 und
+ * 3.9):
  *
  * - Nachrichtenversand: `tl_log` plus Händlerbenachrichtigung in der
- *   Fallback-Sprache des Shops.
+ *   Fallback-Sprache des Shops. In einer Rechnungsnachricht meldet die
+ *   Versandschleife einmal je Versandvorgang mit Ausgang und Art des
+ *   Auslösers (`reportInvoiceMessageFailure()`); Meldungen der Scripts
+ *   sammelt der Versandkontext. Die Händlerbenachrichtigung ist gedrosselt.
  * - Manuelle Erzeugung: nur `tl_log`; die Console-Ausgabe übernimmt der
  *   CLI-Befehl über `formatFailureReasons()`.
  */
 class EInvoicingFailureReporter
 {
     /**
-     * Sprache der Fehlerbeschreibungen in `tl_log` und Console-Ausgabe.
+     * Sprache der Fehlerbeschreibungen und festen Texte in `tl_log` und
+     * Console-Ausgabe.
      */
     private const SYSTEM_OUTPUT_LANGUAGE = 'en';
 
@@ -37,37 +48,161 @@ class EInvoicingFailureReporter
         private readonly EInvoicingFailureReasonFormatter $failureReasonFormatter,
         private readonly EInvoicingMessageTypeContext $messageTypeContext,
         private readonly Connection $connection,
+        private readonly InvoiceMessageDispatchContext $dispatchContext,
+        private readonly EInvoicingMerchantNotificationThrottle $notificationThrottle,
     ) {
     }
 
     /**
-     * Einstiegspunkt Nachrichtenversand (Dynamic-Attachment-Script).
+     * Einstiegspunkt Nachrichtenversand (Dynamic-Attachment-Script). Besteht
+     * für die Bestellung ein Versandkontext, werden die Fehlergründe dort
+     * gesammelt und mit dem Versandvorgang gemeldet
+     * (`spec/product/27-e-invoicing.md`, Abschnitt 3.9). Außerhalb einer
+     * Rechnungsnachricht sind Auslöser und Ausgang unbekannt.
      *
      * @param array<string, mixed> $orderData
      * @param string|null $assignedInvoiceNumber Vom Nachrichtenversand vergebene Rechnungsnummer (`counterNr`), sofern vorhanden
      */
     public function reportMessageDispatchFailure(array $orderData, Throwable $throwable, ?string $assignedInvoiceNumber): void
     {
+        $activeDispatch = $this->dispatchContext->getActiveDispatchForOrder(
+            is_numeric($orderData['id'] ?? null) ? (int) $orderData['id'] : 0
+        );
+
+        if ($activeDispatch !== null) {
+            $activeDispatch->addFailureReasons(EInvoicingFailureReasonMapper::fromThrowable($throwable));
+
+            return;
+        }
+
+        $this->reportMessageDispatch(
+            $orderData,
+            EInvoicingFailureReasonMapper::fromThrowable($throwable),
+            $this->messageTypeContext->getMessageTypeIdForOrder((int) ($orderData['id'] ?? 0)),
+            $this->normalizeOptionalValue($assignedInvoiceNumber),
+            false,
+            null,
+            null,
+            true
+        );
+    }
+
+    /**
+     * Fehler einer Rechnungsnachricht, gemeldet von der Versandschleife nach
+     * Abschluss des Versandvorgangs (`spec/product/27-e-invoicing.md`,
+     * Abschnitt 3.9, "Benachrichtigung" und "Zustellfehler"). Bei einer
+     * nicht zugestellten Rechnungsnachricht mit manuellem Auslöser gilt die
+     * Rückmeldung im Backend; es geht keine Händlerbenachrichtigung hinaus,
+     * `tl_log` wird geschrieben.
+     *
+     * @param array<string, mixed>       $orderData
+     * @param MessageDispatchResult|null $dispatchResult Ergebnis des Versandvorgangs; `null`, wenn kein Modell zu versenden war (Ausgang unbekannt)
+     */
+    public function reportInvoiceMessageFailure(array $orderData, InvoiceMessageDispatch $dispatch, ?MessageDispatchResult $dispatchResult): void
+    {
+        $outcome = $dispatchResult?->outcome;
+
+        $this->reportMessageDispatch(
+            $orderData,
+            $dispatchResult?->failureReasons ?? $dispatch->getFailureReasons(),
+            $dispatch->messageTypeId,
+            $dispatch->getInvoiceNumber(),
+            $dispatchResult?->isInvoiceNumberUnused() ?? false,
+            $dispatch->mandatoryTrigger,
+            $outcome,
+            !($outcome === MessageDispatchOutcome::NOT_DELIVERED && $dispatch->manualTrigger)
+        );
+    }
+
+    /**
+     * @param array<string, mixed>          $orderData
+     * @param list<EInvoicingFailureReason> $failureReasons
+     * @param bool|null                     $mandatoryTrigger `null` außerhalb einer Rechnungsnachricht (Auslöser unbekannt)
+     */
+    private function reportMessageDispatch(
+        array $orderData,
+        array $failureReasons,
+        ?int $messageTypeId,
+        ?string $invoiceNumber,
+        bool $invoiceNumberUnused,
+        ?bool $mandatoryTrigger,
+        ?MessageDispatchOutcome $outcome,
+        bool $notifyMerchant,
+    ): void {
         $this->framework->initialize();
 
         $orderNumber = $this->resolveOrderNumber($orderData);
-        $invoiceNumber = $this->normalizeOptionalValue($assignedInvoiceNumber);
         $fallbackLanguage = (string) $this->framework->getAdapter(ls_shop_languageHelper::class)->getFallbackLanguage();
-        $messageType = $this->resolveMessageType((int) ($orderData['id'] ?? 0), $fallbackLanguage);
+        $messageType = $this->resolveMessageType($messageTypeId, $fallbackLanguage);
+        $invoiceMessage = $mandatoryTrigger !== null;
+        $placeholderValues = [
+            'orderNumber' => $orderNumber,
+            'invoiceNumber' => $invoiceNumber ?? '',
+            'messageTypeTitle' => $messageType['title'] ?? '',
+            'messageTypeId' => isset($messageType['id']) ? (string) $messageType['id'] : '',
+        ];
+        $systemOutputTexts = $this->failureReasonFormatter->loadLanguageStrings(self::SYSTEM_OUTPUT_LANGUAGE)['einvoicingMerchantNotification'];
+        $logSegments = [
+            $invoiceMessage
+                ? sprintf('MERCONIS E-INVOICING: Invoice message for order "%s" failed.', $orderNumber)
+                : sprintf('MERCONIS E-INVOICING: Failed to generate the e-invoice for order "%s".', $orderNumber),
+            'Entry point: message dispatch.',
+            sprintf(
+                'Message type: %s.',
+                $messageType !== null ? sprintf('%s (%d)', $messageType['title'], $messageType['id']) : 'could not be determined'
+            ),
+        ];
+
+        if ($invoiceMessage && $invoiceNumber !== null) {
+            $logSegments[] = $this->replacePlaceholders(
+                $systemOutputTexts[$invoiceNumberUnused ? 'invoiceNumberUnused' : 'invoiceNumber'],
+                $placeholderValues
+            ) . '.';
+        }
+
+        if ($outcome !== null) {
+            $logSegments[] = $this->describeOutcome($systemOutputTexts, $outcome) . '.';
+        }
+
+        $logSegments[] = 'Failure reasons: ' . implode(' | ', $this->failureReasonFormatter->formatAll($failureReasons, self::SYSTEM_OUTPUT_LANGUAGE));
+
+        if ($invoiceMessage) {
+            $logSegments[] = $this->replacePlaceholders(
+                $systemOutputTexts[$this->selectRegenerationHintKey($mandatoryTrigger, $invoiceNumber)],
+                $placeholderValues
+            );
+        }
+
+        $logSegments[] = $systemOutputTexts['deliveryDateHint'];
 
         $this->contaoLogger->error(
-            sprintf(
-                'MERCONIS E-INVOICING: Failed to generate the e-invoice for order "%s". Entry point: message dispatch. Message type: %s. Failure reasons: %s',
-                $orderNumber,
-                $messageType !== null
-                    ? sprintf('%s (%d)', $messageType['title'], $messageType['id'])
-                    : 'could not be determined',
-                implode(' | ', $this->formatFailureReasons($throwable))
-            ),
+            implode(' ', $logSegments),
             ['contao' => new ContaoContext('MERCONIS E-INVOICING', ContaoContext::ERROR)]
         );
 
-        $this->notifyMerchant($orderNumber, $messageType, $invoiceNumber, $throwable, $fallbackLanguage);
+        if (!$notifyMerchant) {
+            return;
+        }
+
+        $orderKey = $this->normalizeOptionalValue($orderData['id'] ?? null) ?? $orderNumber;
+
+        if ($this->notificationThrottle->isThrottled($orderKey, $messageTypeId, $failureReasons)) {
+            return;
+        }
+
+        if ($this->notifyMerchant(
+            $orderNumber,
+            $messageType,
+            $invoiceNumber,
+            $invoiceNumberUnused,
+            $mandatoryTrigger,
+            $outcome,
+            $failureReasons,
+            $fallbackLanguage,
+            $placeholderValues
+        )) {
+            $this->notificationThrottle->rememberNotification($orderKey, $messageTypeId, $failureReasons);
+        }
     }
 
     /**
@@ -112,14 +247,22 @@ class EInvoicingFailureReporter
 
     /**
      * @param array{id: int, title: string}|null $messageType
+     * @param list<EInvoicingFailureReason>      $failureReasons
+     * @param array<string, string>              $placeholderValues
+     *
+     * @return bool Die Benachrichtigung wurde versendet
      */
     private function notifyMerchant(
         string $orderNumber,
         ?array $messageType,
         ?string $invoiceNumber,
-        Throwable $throwable,
+        bool $invoiceNumberUnused,
+        ?bool $mandatoryTrigger,
+        ?MessageDispatchOutcome $outcome,
+        array $failureReasons,
         string $notificationLanguage,
-    ): void {
+        array $placeholderValues,
+    ): bool {
         $merchantEmailAddress = $this->resolveMerchantEmailAddress();
 
         if ($merchantEmailAddress === null) {
@@ -128,16 +271,10 @@ class EInvoicingFailureReporter
                 ['contao' => new ContaoContext('MERCONIS E-INVOICING', ContaoContext::ERROR)]
             );
 
-            return;
+            return false;
         }
 
         $notificationTexts = $this->failureReasonFormatter->loadLanguageStrings($notificationLanguage)['einvoicingMerchantNotification'];
-        $placeholderValues = [
-            'orderNumber' => $orderNumber,
-            'invoiceNumber' => $invoiceNumber ?? '',
-            'messageTypeTitle' => $messageType['title'] ?? '',
-            'messageTypeId' => isset($messageType['id']) ? (string) $messageType['id'] : '',
-        ];
 
         $textLines = [
             $notificationTexts['introduction'],
@@ -147,20 +284,24 @@ class EInvoicingFailureReporter
         ];
 
         if ($invoiceNumber !== null) {
-            $textLines[] = $notificationTexts['invoiceNumber'];
+            $textLines[] = $notificationTexts[$invoiceNumberUnused ? 'invoiceNumberUnused' : 'invoiceNumber'];
+        }
+
+        if ($outcome !== null) {
+            $textLines[] = $this->describeOutcome($notificationTexts, $outcome);
         }
 
         $textLines[] = '';
         $textLines[] = $notificationTexts['failureReasons'];
 
-        foreach ($this->failureReasonFormatter->formatThrowable($throwable, $notificationLanguage) as $formattedFailureReason) {
+        foreach ($this->failureReasonFormatter->formatAll($failureReasons, $notificationLanguage) as $formattedFailureReason) {
             $textLines[] = $formattedFailureReason;
         }
 
         $textLines[] = '';
-        $textLines[] = $invoiceNumber !== null
-            ? $notificationTexts['regenerationWithInvoiceNumber']
-            : $notificationTexts['regenerationWithoutInvoiceNumber'];
+        $textLines[] = $notificationTexts[$this->selectRegenerationHintKey($mandatoryTrigger, $invoiceNumber)];
+        $textLines[] = '';
+        $textLines[] = $notificationTexts['deliveryDateHint'];
 
         try {
             $this->sendEmail(
@@ -177,21 +318,54 @@ class EInvoicingFailureReporter
                 ),
                 ['contao' => new ContaoContext('MERCONIS E-INVOICING', ContaoContext::ERROR)]
             );
+
+            return false;
         }
+
+        return true;
     }
 
     /**
-     * Ermittelt den Nachrichtentyp aus dem vom Hook hinterlegten Kontext.
-     * Die Bezeichnung stammt aus der Sprachspalte `title_<sprache>` von
-     * `tl_ls_shop_message_type`. Ohne Kontext, ohne Datensatz oder ohne
-     * Bezeichnung gilt der Nachrichtentyp als nicht ermittelbar.
+     * Hinweis zum Nachholen (`spec/product/27-e-invoicing.md`, Abschnitt
+     * 3.6, Regel 3): Bei zurückhaltbaren Auslösern den Versand erneut
+     * auslösen; bei pflichtigen Auslösern und außerhalb einer
+     * Rechnungsnachricht die manuelle Erzeugung mit der vergebenen
+     * Rechnungsnummer bzw. mit dem Hinweis, eine Nummer anzugeben.
+     */
+    private function selectRegenerationHintKey(?bool $mandatoryTrigger, ?string $invoiceNumber): string
+    {
+        if ($mandatoryTrigger === false) {
+            return 'retryWithRetainableTrigger';
+        }
+
+        return $invoiceNumber !== null ? 'regenerationWithInvoiceNumber' : 'regenerationWithoutInvoiceNumber';
+    }
+
+    /**
+     * @param array<string, mixed> $notificationTexts
+     */
+    private function describeOutcome(array $notificationTexts, MessageDispatchOutcome $outcome): string
+    {
+        $outcomeTextKey = match ($outcome) {
+            MessageDispatchOutcome::SENT => 'sent',
+            MessageDispatchOutcome::HELD_BACK => 'heldBack',
+            MessageDispatchOutcome::SENT_WITHOUT_INVOICE_ATTACHMENTS => 'sentWithoutInvoiceAttachments',
+            MessageDispatchOutcome::NOT_DELIVERED => 'notDelivered',
+        };
+
+        return $this->replacePlaceholders($notificationTexts['outcome'], ['outcome' => $notificationTexts['outcomes'][$outcomeTextKey]]);
+    }
+
+    /**
+     * Ermittelt die Bezeichnung des Nachrichtentyps aus der Sprachspalte
+     * `title_<sprache>` von `tl_ls_shop_message_type`. Ohne ID, ohne
+     * Datensatz oder ohne Bezeichnung gilt der Nachrichtentyp als nicht
+     * ermittelbar.
      *
      * @return array{id: int, title: string}|null
      */
-    private function resolveMessageType(int $orderId, string $language): ?array
+    private function resolveMessageType(?int $messageTypeId, string $language): ?array
     {
-        $messageTypeId = $this->messageTypeContext->getMessageTypeIdForOrder($orderId);
-
         if ($messageTypeId === null) {
             return null;
         }

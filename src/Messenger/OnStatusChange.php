@@ -133,9 +133,10 @@ class OnStatusChange
                 continue;
             }
 
+            // Contao 5 serialisiert ein als Array übergebenes Argument zu einem einzigen Parameter.
             $objRelevantOrders = Database::getInstance()
                 ->prepare($strQuery)
-                ->execute($arrQueryValues);
+                ->execute(...$arrQueryValues);
 
             while ($objRelevantOrders->next()) {
                 $arrRelevantOrderIdMap[$objRelevantOrders->id] = $objRelevantOrders->id;

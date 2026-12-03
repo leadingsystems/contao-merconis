@@ -4585,7 +4585,10 @@ class ls_shop_generalHelper
         return Controller::getTemplateGroup('template_beOrderRepresentationDetails_');
     }
 
-    public static function getMessageTypesForOrderOverview($arrOrder = null, $isAjax = false)
+    /**
+     * @param array<int, array{outcome: string, headline: string, descriptions: list<string>}> $arrBackendFeedback Rückmeldung nach einem fehlgeschlagenen Versand je ID des Nachrichtentyps (ls_shop_orderMessages::getBackendFeedback())
+     */
+    public static function getMessageTypesForOrderOverview($arrOrder = null, $isAjax = false, $arrBackendFeedback = [])
     {
         $arrMessageTypes = array();
 
@@ -4630,6 +4633,7 @@ class ls_shop_generalHelper
             $objTemplateMessageTypeButton->messageType = $arrMessageTypes[$objMessageTypes->id];
             $objTemplateMessageTypeButton->arrOrder = $arrOrder;
             $objTemplateMessageTypeButton->isAjax = $isAjax;
+            $objTemplateMessageTypeButton->failureDescriptions = $arrBackendFeedback[$objMessageTypes->id]['descriptions'] ?? [];
             $arrMessageTypes[$objMessageTypes->id]['button'] = $objTemplateMessageTypeButton->parse();
         }
 

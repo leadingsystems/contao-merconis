@@ -4,13 +4,14 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use DateTimeImmutable;
 use DOMDocument;
 use DOMXPath;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -20,6 +21,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class ZugferdXmlGeneratorOrderAmountsTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     private const SUMMATION_PATH = '//ram:SpecifiedTradeSettlementHeaderMonetarySummation';
 
     public function testGrossModeWritesRoundingAmountOnlyIntoThePayableAmount(): void
@@ -66,15 +69,14 @@ final class ZugferdXmlGeneratorOrderAmountsTest extends TestCase
      */
     private function generateXpath(array $fixtureInput): DOMXPath
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = $fixtureInput;
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = $fixtureInput;
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0904',
             new DateTimeImmutable('2026-12-02')
         );

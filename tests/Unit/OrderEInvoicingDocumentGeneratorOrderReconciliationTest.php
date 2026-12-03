@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFailureTestSupport.php';
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Doctrine\DBAL\Connection;
@@ -25,6 +26,7 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -36,6 +38,8 @@ use Psr\Log\NullLogger;
  */
 final class OrderEInvoicingDocumentGeneratorOrderReconciliationTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     private const FIXTURE_ID = 'S1-EINV-003';
 
     private const INVOICE_NUMBER = 'RE-2026-0923';
@@ -62,7 +66,7 @@ final class OrderEInvoicingDocumentGeneratorOrderReconciliationTest extends Test
 
     private function useFixture(string $fixtureId): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
         $this->orderData = $orderData;
         EInvoicingConfigStub::$values = $shopSettings;
@@ -84,7 +88,6 @@ final class OrderEInvoicingDocumentGeneratorOrderReconciliationTest extends Test
             ->willReturnCallback(static fn (string $query): array|false => match (true) {
                 str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
                 str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
-                str_contains($query, 'tl_member_group') => $memberGroup,
                 default => false,
             });
     }
@@ -196,7 +199,7 @@ final class OrderEInvoicingDocumentGeneratorOrderReconciliationTest extends Test
             $orderData,
             $framework,
             $this->connection,
-            new SemanticInvoiceBuilder(),
+            $this->createSemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
                 new VisibleInvoiceHtmlRenderer(),

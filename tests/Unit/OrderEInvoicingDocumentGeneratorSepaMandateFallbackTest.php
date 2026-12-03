@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFailureTestSupport.php';
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use Contao\CoreBundle\Framework\ContaoFramework;
 use DateTimeImmutable;
@@ -29,6 +30,7 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -42,6 +44,8 @@ use Psr\Log\LogLevel;
  */
 final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     private const SEPA_FIXTURE_ID = 'S3-EINV-001';
 
     private const INVOICE_NUMBER = 'RE-2026-OA13';
@@ -98,7 +102,7 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
         $this->pdfCacheDirectory = sys_get_temp_dir() . '/merconis-sepa-mandate-fallback-tests';
         EInvoicingLanguageFileLoaderStub::reset();
 
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput(self::SEPA_FIXTURE_ID);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput(self::SEPA_FIXTURE_ID);
 
         $this->orderData = $orderData;
         EInvoicingConfigStub::$values = $shopSettings;
@@ -117,7 +121,7 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
         $this->connection->method('fetchOne')->willReturn((string) $orderData['id']);
         $this->connection
             ->method('fetchAssociative')
-            ->willReturnCallback(function (string $query) use ($paymentMethod, $shippingMethod, $memberGroup): array|false {
+            ->willReturnCallback(function (string $query) use ($paymentMethod, $shippingMethod): array|false {
                 if (str_contains($query, '`tl_member`')) {
                     $this->queriedTables[] = 'tl_member';
 
@@ -127,7 +131,6 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
                 return match (true) {
                     str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
                     str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
-                    str_contains($query, 'tl_member_group') => $memberGroup,
                     default => false,
                 };
             });
@@ -428,7 +431,7 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
             $this->orderData,
             $framework,
             $this->connection,
-            new SemanticInvoiceBuilder(),
+            $this->createSemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
                 new VisibleInvoiceHtmlRenderer(),

@@ -4,19 +4,22 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use DateTimeImmutable;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 
 final class ZugferdDocumentGeneratorFixtureTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     /**
      * @dataProvider fixtureProvider
      *
@@ -28,15 +31,14 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
         array $expectedLineItemNames,
     ): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             $invoiceNumber,
             new DateTimeImmutable('2026-10-08'),
             $fieldMapping
@@ -106,5 +108,17 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
         yield 'fixture-010' => ['S4-EINV-003', 'RE-2026-0403', ['S4-EINV-001: Produkt 1: 19%']];
         yield 'fixture-011' => ['S4-EINV-004', 'RE-2026-0404', ['S4-EINV-004: Produkt 1: 0% (Z)']];
         yield 'fixture-012' => ['S4-EINV-006', 'RE-2026-0406', ['S4-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-017' => ['S7-EINV-001', 'RE-2026-0701', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-018' => [
+            'S7-EINV-002',
+            'RE-2026-0702',
+            [
+                'S6-EINV-001: Produkt 1: 19% (brutto 9,99)',
+                'S6-EINV-001: Produkt 2: 19% (brutto 4,99)',
+                'S6-EINV-001: Produkt 3: 7% (brutto 4,99)',
+            ],
+        ];
+        yield 'fixture-019' => ['S7-EINV-003', 'RE-2026-0703', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-020' => ['S7-EINV-005', 'RE-2026-0705', ['S1-EINV-001: Produkt 1: 19%']];
     }
 }

@@ -60,14 +60,20 @@ services:
     public: true
   LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook:
     public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMerchantNotificationThrottle:
+    arguments:
+      $cache: '@cache.app'
   LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter:
     arguments:
       $contaoLogger: '@monolog.logger.contao'
     public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingBackendFeedback: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver:
     arguments:
       $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\PaymentAndHeaderDataResolver:
+    public: true
   LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator:
@@ -78,6 +84,12 @@ services:
     arguments:
       $contaoLogger: '@monolog.logger.contao'
   LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\IssuedEInvoiceFinder: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Script\InvoiceRecordService:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatchContext: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatcher:
     public: true
   # [E-Invoicing] END
 

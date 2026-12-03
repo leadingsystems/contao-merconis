@@ -8,16 +8,25 @@ use Contao\CoreBundle\Framework\ContaoFramework;
 use DateTimeImmutable;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallbacks;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedXmlDocument;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedZugferdDocument;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\SepaMandateFallback;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingEntryPoint;
 use Merconis\Core\ls_shop_generalHelper;
+use WeakMap;
 
 class OrderEInvoicingDocumentGenerator
 {
+    /**
+     * @var WeakMap<SemanticInvoice, SepaMandateFallback>|null
+     */
+    private ?WeakMap $pendingSepaMandateFallbacks = null;
+
     public function __construct(
         private readonly ContaoFramework $framework,
         private readonly Connection $connection,
@@ -43,25 +52,34 @@ class OrderEInvoicingDocumentGenerator
     ): GeneratedZugferdDocument {
         $normalizedOrderNumber = trim($orderNumber);
 
-        if ($normalizedOrderNumber === '') {
-            throw EInvoicingGenerationException::forReason(EInvoicingErrorCode::ORDER_NUMBER_MISSING);
-        }
-
-        $orderId = $this->findOrderIdByOrderNumber($normalizedOrderNumber);
-
-        if ($orderId === null) {
-            throw EInvoicingGenerationException::forReason(
-                EInvoicingErrorCode::ORDER_NOT_FOUND,
-                ['orderNumber' => $normalizedOrderNumber]
-            );
-        }
-
         return $this->generateForOrderId(
-            $orderId,
+            $this->resolveOrderIdForOrderNumber($normalizedOrderNumber),
             $invoiceNumber ?? $normalizedOrderNumber,
             $invoiceDate,
             $visibleHtml,
             $entryPoint
+        );
+    }
+
+    /**
+     * Rechnungsdatensatz der manuellen Erzeugung
+     * (`spec/product/27-e-invoicing.md`, Abschnitte 3.6 und 3.8). Ohne
+     * Rechnungsnummer gilt die Bestellnummer als Rechnungsnummer.
+     *
+     * @throws EInvoicingGenerationException
+     * @throws InvoiceValidationException
+     */
+    public function buildInvoiceRecordForOrderNumber(
+        string $orderNumber,
+        ?string $invoiceNumber,
+        DateTimeImmutable $invoiceDate,
+    ): SemanticInvoice {
+        $normalizedOrderNumber = trim($orderNumber);
+
+        return $this->buildInvoiceRecordForOrderId(
+            $this->resolveOrderIdForOrderNumber($normalizedOrderNumber),
+            $invoiceNumber ?? $normalizedOrderNumber,
+            $invoiceDate
         );
     }
 
@@ -84,6 +102,29 @@ class OrderEInvoicingDocumentGenerator
         ?string $visibleHtml = null,
         EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MESSAGE_DISPATCH,
     ): GeneratedZugferdDocument {
+        return $this->generateFromInvoiceRecord(
+            $this->buildInvoiceRecordForOrderId($orderId, $invoiceNumber, $invoiceDate ?? new DateTimeImmutable('now')),
+            $visibleHtml,
+            $entryPoint
+        );
+    }
+
+    /**
+     * Rechnungsdatensatz für die Bereitstellung an Dynamic-Attachment-Scripts
+     * (`spec/product/27-e-invoicing.md`, Abschnitt 3.8). Greift der Rückgriff
+     * auf die Mandatsdaten des Mitglieds, wird er zum Datensatz vorgemerkt und
+     * erst zurückgeschrieben, wenn aus diesem Datensatz eine E-Rechnung
+     * erzeugt wird (Abschnitt 6.9). Die Vormerkung endet mit dem Datensatz;
+     * gespeichert wird nichts.
+     *
+     * @throws EInvoicingGenerationException
+     * @throws InvoiceValidationException
+     */
+    public function buildInvoiceRecordForOrderId(
+        int $orderId,
+        string $invoiceNumber,
+        DateTimeImmutable $invoiceDate,
+    ): SemanticInvoice {
         $normalizedInvoiceNumber = $this->normalizeInvoiceNumber($invoiceNumber);
         $orderData = $this->loadOrderData($orderId);
         $sepaMandateFallback = $this->sepaMandateFallbackResolver->resolve($orderData);
@@ -93,11 +134,43 @@ class OrderEInvoicingDocumentGenerator
             $normalizedInvoiceNumber,
             $invoiceDate
         );
-        $generatedDocument = $this->documentGenerator->generate($semanticInvoice, $visibleHtml);
 
         if ($sepaMandateFallback !== null) {
-            $this->sepaMandateFallbackResolver->writeBackToOrderSnapshot($sepaMandateFallback, $entryPoint);
+            $this->pendingSepaMandateFallbacks()[$semanticInvoice] = $sepaMandateFallback;
         }
+
+        return $semanticInvoice;
+    }
+
+    /**
+     * Hybrid-Datei aus einem Rechnungsdatensatz; schreibt einen vorgemerkten
+     * Rückgriff auf die Mandatsdaten nach erfolgreicher Erzeugung zurück.
+     *
+     * @param EInvoicingEntryPoint $entryPoint Einstiegspunkt für das Protokoll beim Zurückschreiben der Mandatsdaten
+     */
+    public function generateFromInvoiceRecord(
+        SemanticInvoice $invoiceRecord,
+        ?string $visibleHtml = null,
+        EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MESSAGE_DISPATCH,
+    ): GeneratedZugferdDocument {
+        $generatedDocument = $this->documentGenerator->generate($invoiceRecord, $visibleHtml);
+        $this->writeBackPendingSepaMandateFallback($invoiceRecord, $entryPoint);
+
+        return $generatedDocument;
+    }
+
+    /**
+     * Reines CII-XML aus einem Rechnungsdatensatz; schreibt einen vorgemerkten
+     * Rückgriff auf die Mandatsdaten nach erfolgreicher Erzeugung zurück.
+     *
+     * @param EInvoicingEntryPoint $entryPoint Einstiegspunkt für das Protokoll beim Zurückschreiben der Mandatsdaten
+     */
+    public function generateXmlFromInvoiceRecord(
+        SemanticInvoice $invoiceRecord,
+        EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MESSAGE_DISPATCH,
+    ): GeneratedXmlDocument {
+        $generatedDocument = $this->documentGenerator->generateXml($invoiceRecord);
+        $this->writeBackPendingSepaMandateFallback($invoiceRecord, $entryPoint);
 
         return $generatedDocument;
     }
@@ -151,6 +224,28 @@ class OrderEInvoicingDocumentGenerator
     }
 
     /**
+     * @return WeakMap<SemanticInvoice, SepaMandateFallback>
+     */
+    private function pendingSepaMandateFallbacks(): WeakMap
+    {
+        return $this->pendingSepaMandateFallbacks ??= new WeakMap();
+    }
+
+    private function writeBackPendingSepaMandateFallback(SemanticInvoice $invoiceRecord, EInvoicingEntryPoint $entryPoint): void
+    {
+        $pendingSepaMandateFallbacks = $this->pendingSepaMandateFallbacks();
+
+        if (!isset($pendingSepaMandateFallbacks[$invoiceRecord])) {
+            return;
+        }
+
+        $sepaMandateFallback = $pendingSepaMandateFallbacks[$invoiceRecord];
+        unset($pendingSepaMandateFallbacks[$invoiceRecord]);
+
+        $this->sepaMandateFallbackResolver->writeBackToOrderSnapshot($sepaMandateFallback, $entryPoint);
+    }
+
+    /**
      * @throws EInvoicingGenerationException
      */
     private function normalizeInvoiceNumber(string $invoiceNumber): string
@@ -180,7 +275,6 @@ class OrderEInvoicingDocumentGenerator
         $fieldMapping = $this->fieldMappingResolver->resolve();
         $paymentMethodId = (int) ($orderData['paymentMethod_id'] ?? 0);
         $shippingMethodId = (int) ($orderData['shippingMethod_id'] ?? 0);
-        $memberGroupId = (int) ($orderData['memberGroupInfo_id'] ?? 0);
         $taxRateIds = $this->collectTaxRateIds($orderData);
 
         return $this->semanticInvoiceBuilder->build(
@@ -189,11 +283,31 @@ class OrderEInvoicingDocumentGenerator
             $this->loadRecordById('tl_ls_shop_payment_methods', $paymentMethodId),
             $this->loadRecordById('tl_ls_shop_shipping_methods', $shippingMethodId),
             $this->loadTaxRatesByIds($taxRateIds),
-            $memberGroupId > 0 ? $this->loadRecordById('tl_member_group', $memberGroupId) : null,
             $normalizedInvoiceNumber,
             $invoiceDate ?? new DateTimeImmutable('now'),
             $fieldMapping
         );
+    }
+
+    /**
+     * @throws EInvoicingGenerationException
+     */
+    private function resolveOrderIdForOrderNumber(string $normalizedOrderNumber): int
+    {
+        if ($normalizedOrderNumber === '') {
+            throw EInvoicingGenerationException::forReason(EInvoicingErrorCode::ORDER_NUMBER_MISSING);
+        }
+
+        $orderId = $this->findOrderIdByOrderNumber($normalizedOrderNumber);
+
+        if ($orderId === null) {
+            throw EInvoicingGenerationException::forReason(
+                EInvoicingErrorCode::ORDER_NOT_FOUND,
+                ['orderNumber' => $normalizedOrderNumber]
+            );
+        }
+
+        return $orderId;
     }
 
     private function findOrderIdByOrderNumber(string $orderNumber): ?int
@@ -229,9 +343,12 @@ class OrderEInvoicingDocumentGenerator
             'ls_shop_einvoicingSellerTaxNumber' => $config->get('ls_shop_einvoicingSellerTaxNumber'),
             'ls_shop_einvoicingSellerElectronicAddress' => $config->get('ls_shop_einvoicingSellerElectronicAddress'),
             'ls_shop_einvoicingSellerElectronicAddressScheme' => $config->get('ls_shop_einvoicingSellerElectronicAddressScheme'),
-            'ls_shop_einvoicingSellerIban' => $config->get('ls_shop_einvoicingSellerIban'),
-            'ls_shop_einvoicingSellerBic' => $config->get('ls_shop_einvoicingSellerBic'),
             'ls_shop_einvoicingSellerCreditorId' => $config->get('ls_shop_einvoicingSellerCreditorId'),
+            EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD => $config->get(EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD),
+            EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD => $config->get(EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD),
+            EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD => $config->get(EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD),
+            EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD => $config->get(EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD),
+            EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD => $config->get(EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD),
         ];
     }
 

@@ -73,10 +73,12 @@ class ls_shop_ajaxController
 				$objOrderMessages->sendMessages();
 				
 				/*
-				 * Generate the messageType button which is needed as the return value
+				 * Generate the messageType button which is needed as the return value. After a failed
+				 * dispatch it shows the error state and the failure descriptions until the page is
+				 * reloaded (spec/product/27-e-invoicing.md, section 3.9).
 				 */
 				$arrOrder = ls_shop_generalHelper::getOrder(Input::post('orderID'), 'id', true);
-				$arrMessageTypes = ls_shop_generalHelper::getMessageTypesForOrderOverview($arrOrder, true);
+				$arrMessageTypes = ls_shop_generalHelper::getMessageTypesForOrderOverview($arrOrder, true, $objOrderMessages->getBackendFeedback());
 				echo $arrMessageTypes[Input::post('messageTypeID')]['button'];
 				exit;
 				break;

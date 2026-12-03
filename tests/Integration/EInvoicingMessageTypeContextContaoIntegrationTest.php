@@ -60,15 +60,18 @@ final class EInvoicingMessageTypeContextContaoIntegrationTest extends TestCase
 
         $resolveMessageType = new \ReflectionMethod(EInvoicingFailureReporter::class, 'resolveMessageType');
 
+        $messageTypeId = $messageTypeContext->getMessageTypeIdForOrder(self::ORDER_ID);
+
         self::assertSame(
             ['id' => self::INVOICE_MESSAGE_TYPE_ID, 'title' => 'Rechnung'],
-            $resolveMessageType->invoke($failureReporter, self::ORDER_ID, 'de')
+            $resolveMessageType->invoke($failureReporter, $messageTypeId, 'de')
         );
         self::assertSame(
             ['id' => self::INVOICE_MESSAGE_TYPE_ID, 'title' => 'Invoice'],
-            $resolveMessageType->invoke($failureReporter, self::ORDER_ID, 'en')
+            $resolveMessageType->invoke($failureReporter, $messageTypeId, 'en')
         );
-        self::assertNull($resolveMessageType->invoke($failureReporter, self::ORDER_ID - 1, 'de'));
+        self::assertNull($messageTypeContext->getMessageTypeIdForOrder(self::ORDER_ID - 1));
+        self::assertNull($resolveMessageType->invoke($failureReporter, null, 'de'));
     }
 
     private function bootHostProjectContainer(): ContainerInterface

@@ -8,6 +8,17 @@ use DateTimeImmutable;
 /**
  * Trägt die fachliche Rechnungssicht zwischen Merconis-Snapshot und CII-XML.
  *
+ * Als Rechnungsdatensatz (`spec/product/27-e-invoicing.md`, Abschnitt 3.8;
+ * ADR 0008, Entscheidung 2) Teil der zugesagten Script-Schnittstelle der
+ * E-Rechnungs-Schicht (ADR 0008, Entscheidung 1): Eigenschaften und die
+ * Schlüssel der unten beschriebenen Strukturen ändern sich nur kompatibel;
+ * weitere Werte kommen nur hinzu. Die Zahlungs- und Kopfangaben stehen in
+ * `payment` (Zahlungskonditionen, Konten, BT-83, Status "bezahlt"),
+ * `buyer['identifier']` (BT-46), `seller['identifier']` (BT-29) und
+ * `deliveryDate` (BT-72); Texte in der Sprache der Rechnung.
+ *
+ * @api
+ *
  * @phpstan-type Party array{
  *   name: string,
  *   street: string,
@@ -18,8 +29,7 @@ use DateTimeImmutable;
  *   taxNumber: ?string,
  *   electronicAddress: ?string,
  *   electronicAddressScheme: ?string,
- *   iban: ?string,
- *   bic: ?string,
+ *   identifier: ?string,
  *   email: ?string
  * }
  * @phpstan-type Buyer array{
@@ -42,10 +52,12 @@ use DateTimeImmutable;
  * }
  * @phpstan-type Payment array{
  *   meansCode: string,
+ *   termsDays: ?int,
  *   dueDate: ?DateTimeImmutable,
  *   termsNote: ?string,
- *   iban: ?string,
- *   bic: ?string,
+ *   sellerAccounts: list<SellerAccount>,
+ *   remittanceInformation: string,
+ *   paid: bool,
  *   mandateReference: ?string,
  *   creditorId: ?string,
  *   debtorIban: ?string
@@ -87,6 +99,8 @@ use DateTimeImmutable;
  *   taxBasisTotalAmount: float,
  *   taxTotalAmount: float,
  *   grandTotalAmount: float,
+ *   invoicedAmount: float,
+ *   prepaidAmount: ?float,
  *   duePayableAmount: float,
  *   roundingAmount: float
  * }

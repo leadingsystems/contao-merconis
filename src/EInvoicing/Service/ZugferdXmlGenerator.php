@@ -31,9 +31,9 @@ final class ZugferdXmlGenerator
             ->setDocumentSupplyChainEvent($invoice->deliveryDate)
             ->setDocumentGeneralPaymentInformation(
                 $invoice->payment['meansCode'] === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE ? $invoice->payment['creditorId'] : null,
-                $invoice->invoiceNumber
+                $invoice->payment['remittanceInformation']
             )
-            ->setDocumentSeller($invoice->seller['name'])
+            ->setDocumentSeller($invoice->seller['name'], $invoice->seller['identifier'])
             ->setDocumentSellerAddress(
                 $invoice->seller['street'],
                 null,
@@ -103,34 +103,7 @@ final class ZugferdXmlGenerator
             $builder->setDocumentBuyerReference($invoice->buyerReference);
         }
 
-        if ($invoice->payment['meansCode'] === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE) {
-            $builder->addDocumentPaymentMean(
-                $invoice->payment['meansCode'],
-                null,
-                null,
-                null,
-                null,
-                $invoice->payment['debtorIban'],
-                $invoice->payment['iban'],
-                null,
-                null,
-                $invoice->payment['bic']
-            );
-
-        } else {
-            $builder->addDocumentPaymentMean(
-                $invoice->payment['meansCode'],
-                null,
-                null,
-                null,
-                null,
-                null,
-                $invoice->payment['iban'],
-                null,
-                null,
-                $invoice->payment['bic']
-            );
-        }
+        $this->addPaymentMeans($builder, $invoice);
 
         if (
             $invoice->payment['termsNote'] !== null
@@ -210,9 +183,47 @@ final class ZugferdXmlGenerator
             $invoice->totals['allowanceTotalAmount'],
             $invoice->totals['taxBasisTotalAmount'],
             $invoice->totals['taxTotalAmount'],
-            $invoice->totals['roundingAmount']
+            $invoice->totals['roundingAmount'],
+            $invoice->totals['prepaidAmount']
         );
 
         return $builder->getContent();
+    }
+
+    /**
+     * Je Verkäuferkonto ein BG-16 mit demselben Code; ohne auszugebendes Konto
+     * ein BG-16 nur mit dem Code. Bei SEPA-Lastschrift trägt BG-16 die
+     * Käufer-IBAN (Spec 27, Abschnitt 6.11).
+     */
+    private function addPaymentMeans(ZugferdDocumentBuilder $builder, SemanticInvoice $invoice): void
+    {
+        $meansCode = $invoice->payment['meansCode'];
+
+        if ($meansCode === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE) {
+            $builder->addDocumentPaymentMean($meansCode, null, null, null, null, $invoice->payment['debtorIban']);
+
+            return;
+        }
+
+        if ($invoice->payment['sellerAccounts'] === []) {
+            $builder->addDocumentPaymentMean($meansCode);
+
+            return;
+        }
+
+        foreach ($invoice->payment['sellerAccounts'] as $sellerAccount) {
+            $builder->addDocumentPaymentMean(
+                $meansCode,
+                null,
+                null,
+                null,
+                null,
+                null,
+                $sellerAccount->iban,
+                $sellerAccount->accountName,
+                null,
+                $sellerAccount->bic
+            );
+        }
     }
 }

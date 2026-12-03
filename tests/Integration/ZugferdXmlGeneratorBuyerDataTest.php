@@ -4,14 +4,15 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use DateTimeImmutable;
 use DOMDocument;
 use DOMXPath;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -21,6 +22,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     private const AGREEMENT = '/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement';
     private const BUYER = self::AGREEMENT . '/ram:BuyerTradeParty';
     private const SHIP_TO = '/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty';
@@ -87,7 +90,7 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
      */
     private function generateXpath(array $personalDataOverrides, string $customerNumber, ?array $mappingFileContent): DOMXPath
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
 
         foreach ($personalDataOverrides as $formField => $value) {
             $orderData['customerData']['personalData'][$formField] = $value;
@@ -99,13 +102,12 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
             $fieldMapping = EInvoicingFieldMappingResolver::fromMappingContent($mappingFileContent);
         }
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-MAPPING',
             new DateTimeImmutable('2026-12-02'),
             $fieldMapping

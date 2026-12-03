@@ -127,6 +127,40 @@ final class EInvoicingFieldMapping
     }
 
     /**
+     * Wert eines Mapping-Schlüssels: Die Formularfelder werden in der
+     * angegebenen Reihenfolge mit Leerzeichen verbunden, leere und in der
+     * Bestellung fehlende Felder übersprungen.
+     *
+     * @param array<string, mixed> $personalData `customerData.personalData` der Bestellung
+     */
+    public function resolveValue(array $personalData, string $key): ?string
+    {
+        $formFields = $this->formFields($key);
+
+        if ($formFields === null) {
+            return null;
+        }
+
+        $values = [];
+
+        foreach ($formFields as $formField) {
+            $value = $personalData[$formField] ?? null;
+
+            if (!is_scalar($value)) {
+                continue;
+            }
+
+            $value = trim((string) $value);
+
+            if ($value !== '') {
+                $values[] = $value;
+            }
+        }
+
+        return $values === [] ? null : implode(' ', $values);
+    }
+
+    /**
      * BT-46 stammt aus der Kundennummer der Bestellung, solange die
      * Mapping-Datei keinen Eintrag für `customerNumber` enthält.
      */

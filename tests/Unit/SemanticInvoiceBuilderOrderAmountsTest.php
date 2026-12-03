@@ -4,16 +4,18 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use DateTimeImmutable;
+use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallbacks;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -23,6 +25,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     /**
      * @return iterable<string, array{0: string, 1: string, 2: string, 3: bool}>
      */
@@ -88,6 +92,8 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
                 'taxBasisTotalAmount' => 35.35,
                 'taxTotalAmount' => 5.5,
                 'grandTotalAmount' => 40.85,
+                'invoicedAmount' => 40.86,
+                'prepaidAmount' => null,
                 'duePayableAmount' => 40.86,
                 'roundingAmount' => 0.01,
             ],
@@ -403,6 +409,67 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         );
     }
 
+    public function testOpenInvoiceHasNoPrepaidAmountAndTheInvoicedAmountAsPayableAmount(): void
+    {
+        $invoice = $this->build($this->grossOrderInput());
+
+        self::assertFalse($invoice->payment['paid']);
+        self::assertNull($invoice->totals['prepaidAmount']);
+        self::assertSame(40.86, $invoice->totals['invoicedAmount']);
+        self::assertSame(40.86, $invoice->totals['duePayableAmount']);
+        self::assertSame(0.01, $invoice->totals['roundingAmount']);
+    }
+
+    public function testPaidInvoiceShowsTheInvoicedAmountAsPrepaidAndZeroAsPayableAmount(): void
+    {
+        $invoice = $this->build($this->paidInput($this->grossOrderInput()));
+
+        self::assertTrue($invoice->payment['paid']);
+        self::assertSame(40.85, $invoice->totals['grandTotalAmount']);
+        self::assertSame(40.86, $invoice->totals['invoicedAmount']);
+        self::assertSame(40.86, $invoice->totals['prepaidAmount']);
+        self::assertSame(0.0, $invoice->totals['duePayableAmount']);
+        self::assertSame(0.01, $invoice->totals['roundingAmount']);
+        self::assertSame(
+            0,
+            $this->cents($invoice->totals['grandTotalAmount'])
+            - $this->cents((float) $invoice->totals['prepaidAmount'])
+            + $this->cents($invoice->totals['roundingAmount'])
+            - $this->cents($invoice->totals['duePayableAmount'])
+        );
+        self::assertNull($invoice->payment['dueDate']);
+        self::assertNull($invoice->payment['termsDays']);
+        self::assertSame('Der Rechnungsbetrag ist bereits beglichen.', $invoice->payment['termsNote']);
+    }
+
+    public function testTotalsMismatchOfAPaidInvoiceNamesTheInvoicedAmount(): void
+    {
+        $fixtureInput = $this->paidInput(EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-002'));
+        $fixtureInput[0]['invoicedAmount'] = '132.1300';
+
+        self::assertSame(
+            [[EInvoicingErrorCode::TOTALS_MISMATCH, ['invoicedAmount' => '132.13', 'roundingAmount' => '0.04']]],
+            $this->describeFailureReasons($this->buildExpectingFailureReasons($fixtureInput))
+        );
+    }
+
+    /**
+     * Festlegung "bezahlt" auf Statusdimension 2 mit dem Wert `payed`; die
+     * Bestellung hat diesen Wert.
+     *
+     * @param array<int, mixed> $fixtureInput
+     *
+     * @return array<int, mixed>
+     */
+    private function paidInput(array $fixtureInput): array
+    {
+        $fixtureInput[0]['status02'] = 'payed';
+        $fixtureInput[1][EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD] = '2';
+        $fixtureInput[1][EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD] = serialize(['payed']);
+
+        return $fixtureInput;
+    }
+
     /**
      * Bruttomodus auf Basis von S2-EINV-010: 3 x 9,99 (19 %), 1 x 4,99 (7 %),
      * Versand 5,90 (7 %); Steuer und Rechnungsbetrag wie von Merconis für
@@ -435,15 +502,14 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
      */
     private function build(array $fixtureInput): SemanticInvoice
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = $fixtureInput;
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = $fixtureInput;
 
-        return (new SemanticInvoiceBuilder())->build(
+        return $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0904',
             new DateTimeImmutable('2026-12-02')
         );

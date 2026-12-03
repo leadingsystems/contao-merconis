@@ -43,7 +43,9 @@ final class EInvoicingOrderReconciliation
 
     /**
      * Summenprüfung: |BT-114| darf höchstens 0,01 je Position und Zuschlag
-     * betragen. Der Vergleich erfolgt in ganzen Cent.
+     * betragen. Der Vergleich erfolgt in ganzen Cent. Der Fehlergrund nennt
+     * den Rechnungsbetrag der Bestellung, nicht den Zahlbetrag (BT-115), der
+     * bei "bezahlt" 0,00 ist.
      *
      * @return list<EInvoicingFailureReason>
      */
@@ -62,7 +64,7 @@ final class EInvoicingOrderReconciliation
             new EInvoicingFailureReason(
                 EInvoicingErrorCode::TOTALS_MISMATCH,
                 [
-                    'invoicedAmount' => self::formatAmount((float) $invoice->totals['duePayableAmount']),
+                    'invoicedAmount' => self::formatAmount((float) $invoice->totals['invoicedAmount']),
                     'roundingAmount' => self::formatAmount($roundingAmount),
                 ]
             ),

@@ -4,12 +4,14 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 
 use Contao\Config;
-use Contao\Database;
 use Contao\Date;
 use DateTimeImmutable;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatchContext;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\PaymentTerms;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\PaymentAndHeaderDataResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\LocalizedFieldValueResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
+use Psr\Clock\ClockInterface;
 
 /**
  * Als öffentlicher Service registriert, damit `System::importStatic()` die
@@ -20,13 +22,24 @@ final class EInvoicingOrderMessageHook
 {
     public function __construct(
         private readonly EInvoicingMessageTypeContext $messageTypeContext,
+        private readonly PaymentAndHeaderDataResolver $paymentAndHeaderDataResolver,
+        private readonly ClockInterface $clock,
+        private readonly InvoiceMessageDispatchContext $dispatchContext,
     ) {
     }
 
     /**
      * Hinterlegt den Nachrichtentyp für den Fehler-Reporter und ersetzt
      * E-Invoicing-Platzhalter, bevor die Merconis-Wildcards für Betreff und
-     * Nachrichtentexte ausgewertet werden.
+     * Nachrichtentexte ausgewertet werden. Die Zahlungskonditionen stammen
+     * aus `PaymentAndHeaderDataResolver`, in der Sprache der Nachricht. In
+     * einer Rechnungsnachricht ist das Bezugsdatum das Rechnungsdatum des
+     * Versandkontexts und der Status "bezahlt" der seines
+     * Rechnungsdatensatzes, sonst der Versandtag und der Status der
+     * übergebenen Bestellung (`spec/product/27-e-invoicing.md`,
+     * Abschnitt 6.2). Bei einer als bezahlt geltenden Rechnung sind
+     * Zahlungsziel und Fälligkeitsdatum leer und der Text ist der feste Text
+     * (Abschnitt 6.12).
      *
      * @param array<string, mixed> $messageModel
      * @param array<string, mixed> $order
@@ -40,19 +53,16 @@ final class EInvoicingOrderMessageHook
             $this->optionalPositiveInt($messageModel['pid'] ?? null)
         );
 
-        $paymentMethod = $this->resolvePaymentMethod($order);
-        $memberGroup = $this->resolveMemberGroup($order);
-
-        $language = $this->resolveLanguage($messageModel, $order);
-        $termsDays = PaymentTermsResolver::resolveTermsDays($memberGroup, $paymentMethod);
-        $termsNote = PaymentTermsResolver::resolveTermsNote($memberGroup, $paymentMethod, $language) ?? '';
-        $dueDate = $this->formatDueDate(
-            PaymentTermsResolver::resolveDueDate(new DateTimeImmutable('now'), $termsDays)
-        );
-
         if (!isset($messageModel['multilanguage']) || !is_array($messageModel['multilanguage'])) {
             return $messageModel;
         }
+
+        $paymentTerms = $this->resolvePaymentTerms($messageModel, $order);
+        $replacements = [
+            'einvoicingPaymentTermsDays' => $paymentTerms->termsDays === null ? '' : (string) $paymentTerms->termsDays,
+            'einvoicingPaymentTermsNote' => $paymentTerms->termsNote ?? '',
+            'einvoicingPaymentDueDate' => $paymentTerms->dueDate === null ? '' : $this->formatDueDate($paymentTerms->dueDate),
+        ];
 
         foreach (['subject', 'content_html', 'content_rawtext'] as $field) {
             if (!array_key_exists($field, $messageModel['multilanguage'])) {
@@ -61,15 +71,38 @@ final class EInvoicingOrderMessageHook
 
             $messageModel['multilanguage'][$field] = $this->replacePlaceholders(
                 $messageModel['multilanguage'][$field],
-                [
-                    'einvoicingPaymentTermsDays' => (string) $termsDays,
-                    'einvoicingPaymentTermsNote' => $termsNote,
-                    'einvoicingPaymentDueDate' => $dueDate,
-                ]
+                $replacements
             );
         }
 
         return $messageModel;
+    }
+
+    /**
+     * @param array<string, mixed> $messageModel
+     * @param array<string, mixed> $order
+     */
+    private function resolvePaymentTerms(array $messageModel, array $order): PaymentTerms
+    {
+        $language = $this->resolveLanguage($messageModel, $order);
+        $dispatch = $this->dispatchContext->getActiveDispatchForOrder($this->optionalPositiveInt($order['id'] ?? null) ?? 0);
+
+        if ($dispatch === null || $dispatch->messageTypeId !== $this->optionalPositiveInt($messageModel['pid'] ?? null)) {
+            return $this->paymentAndHeaderDataResolver->resolvePaymentTerms($order, $this->clock->now(), $language);
+        }
+
+        $invoiceRecord = $dispatch->getInvoiceRecord();
+
+        if ($invoiceRecord === null) {
+            return $this->paymentAndHeaderDataResolver->resolvePaymentTerms($order, $dispatch->invoiceDate, $language);
+        }
+
+        return $this->paymentAndHeaderDataResolver->resolvePaymentTermsWithPaidStatus(
+            $order,
+            $dispatch->invoiceDate,
+            $language,
+            (bool) $invoiceRecord->payment['paid']
+        );
     }
 
     /**
@@ -120,58 +153,6 @@ final class EInvoicingOrderMessageHook
         }
 
         return $text;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function loadRecordById(string $table, int $id): array
-    {
-        if ($id <= 0) {
-            return [];
-        }
-
-        $record = Database::getInstance()
-            ->prepare(sprintf('SELECT * FROM `%s` WHERE `id` = ?', $table))
-            ->limit(1)
-            ->execute($id)
-            ->row();
-
-        return is_array($record) ? $record : [];
-    }
-
-    /**
-     * @param array<string, mixed> $order
-     *
-     * @return array<string, mixed>
-     */
-    private function resolvePaymentMethod(array $order): array
-    {
-        if (isset($order['paymentMethod']) && is_array($order['paymentMethod'])) {
-            return $order['paymentMethod'];
-        }
-
-        return $this->loadRecordById(
-            'tl_ls_shop_payment_methods',
-            (int) ($order['paymentMethod_id'] ?? 0)
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $order
-     *
-     * @return array<string, mixed>
-     */
-    private function resolveMemberGroup(array $order): array
-    {
-        if (isset($order['memberGroup']) && is_array($order['memberGroup'])) {
-            return $order['memberGroup'];
-        }
-
-        return $this->loadRecordById(
-            'tl_member_group',
-            (int) ($order['memberGroupInfo_id'] ?? 0)
-        );
     }
 
     private function optionalPositiveInt(mixed $value): ?int

@@ -7,7 +7,8 @@ declare(strict_types=1);
  * Versand-Button der Backend-Bestellansicht (`ls_shop_orderMessages::sendMessages()`).
  * Hook, Zähler, Dynamic-Attachment-Script, PDF-Erzeugung und E-Mail-Versand laufen
  * unverändert. Werkzeug für den Produktionspfad-Nachweis des Nachrichtenversands; das
- * Script enthält keine eigene E-Rechnungs- oder Versandlogik.
+ * Script enthält keine eigene E-Rechnungs- oder Versandlogik. Es gibt das Ergebnis des
+ * Versandvorgangs je Nachrichtentyp aus (`ls_shop_orderMessages::getDispatchResults()`).
  *
  * Aufruf im DDEV-Projektverzeichnis der Host-Anwendung:
  *
@@ -30,6 +31,8 @@ declare(strict_types=1);
  */
 
 use Contao\ManagerBundle\HttpKernel\ContaoKernel;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchResult;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use Merconis\Core\ls_shop_orderMessages;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\HttpFoundation\Request;
@@ -49,9 +52,10 @@ try {
     $messageTypeId = requirePositiveIntegerArgument($argv, 2, 'message type ID');
     $projectBaseUrl = requireProjectBaseUrl();
 
-    sendOrderMessage($projectDir, $projectBaseUrl, $orderId, $messageTypeId);
+    $dispatchResults = sendOrderMessage($projectDir, $projectBaseUrl, $orderId, $messageTypeId);
 
     fwrite(STDOUT, sprintf("Message type %d processed for order %d.\n", $messageTypeId, $orderId));
+    fwrite(STDOUT, 'Dispatch results: ' . json_encode($dispatchResults, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     exit(0);
 } catch (Throwable $throwable) {
     fwrite(STDERR, sprintf("%s: %s\n", $throwable::class, $throwable->getMessage()));
@@ -83,7 +87,10 @@ function requireProjectBaseUrl(): string
     return $projectBaseUrl;
 }
 
-function sendOrderMessage(string $projectDir, string $projectBaseUrl, int $orderId, int $messageTypeId): void
+/**
+ * @return list<array<string, mixed>> Ergebnis je Nachrichtentyp (`ls_shop_orderMessages::getDispatchResults()`)
+ */
+function sendOrderMessage(string $projectDir, string $projectBaseUrl, int $orderId, int $messageTypeId): array
 {
     $kernel = ContaoKernel::fromInput($projectDir, new ArgvInput([]));
     $kernel->boot();
@@ -100,6 +107,23 @@ function sendOrderMessage(string $projectDir, string $projectBaseUrl, int $order
 
         $orderMessages = new ls_shop_orderMessages($orderId, $messageTypeId, 'id');
         $orderMessages->sendMessages();
+
+        return array_map(
+            static fn (MessageDispatchResult $dispatchResult): array => [
+                'messageTypeId' => $dispatchResult->messageTypeId,
+                'invoiceMessage' => $dispatchResult->invoiceMessage,
+                'mandatoryTrigger' => $dispatchResult->mandatoryTrigger,
+                'outcome' => $dispatchResult->outcome->value,
+                'invoiceNumber' => $dispatchResult->invoiceNumber,
+                'invoiceNumberUnused' => $dispatchResult->isInvoiceNumberUnused(),
+                'failureCodes' => array_map(
+                    static fn (EInvoicingFailureReason $failureReason): string => $failureReason->code->value,
+                    $dispatchResult->failureReasons
+                ),
+                'deliveryFailures' => $dispatchResult->deliveryFailures,
+            ],
+            $orderMessages->getDispatchResults()
+        );
     } finally {
         $kernel->shutdown();
     }

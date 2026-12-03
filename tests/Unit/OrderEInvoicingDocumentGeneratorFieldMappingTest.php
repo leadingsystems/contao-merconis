@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFailureTestSupport.php';
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Doctrine\DBAL\Connection;
@@ -25,6 +26,7 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -36,6 +38,8 @@ use Psr\Log\NullLogger;
  */
 final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     private const FIXTURE_ID = 'S3-EINV-001';
 
     private const INVOICE_NUMBER = 'RE-2026-MAPPING';
@@ -52,6 +56,11 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
      */
     private array $snapshotUpdates = [];
 
+    /**
+     * @var list<string>
+     */
+    private array $fetchAssociativeQueries = [];
+
     private MockObject&Connection $connection;
 
     protected function setUp(): void
@@ -62,7 +71,7 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
         mkdir($this->projectDir, 0775, true);
         EInvoicingLanguageFileLoaderStub::reset();
 
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput(self::FIXTURE_ID);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput(self::FIXTURE_ID);
 
         $orderData['customerData']['personalData']['kommission'] = 'KOM-4711';
         $orderData['customerData']['personalData']['strasse'] = 'Hauptstraße';
@@ -84,15 +93,24 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
         $this->connection->method('fetchOne')->willReturn((string) $orderData['id']);
         $this->connection
             ->method('fetchAssociative')
-            ->willReturnCallback(static fn (string $query): array|false => match (true) {
-                str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
-                str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
-                str_contains($query, 'tl_member_group') => $memberGroup,
-                str_contains($query, '`tl_member`') => [
-                    EInvoicingSnapshotFields::MEMBER_MANDATE_REFERENCE_FIELD => 'MANDATE-2026-0002',
-                    EInvoicingSnapshotFields::MEMBER_DEBTOR_IBAN_FIELD => 'DE44500105175407324931',
-                ],
-                default => false,
+            ->willReturnCallback(function (string $query) use ($paymentMethod, $shippingMethod): array|false {
+                $this->fetchAssociativeQueries[] = $query;
+
+                return match (true) {
+                    str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
+                    str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
+                    str_contains($query, 'tl_member_group') => [
+                        'lsShopEinvoicingPaymentTermsDays' => '30',
+                        'lsShopEinvoicingPaymentTermsNote' => 'Gruppe',
+                        'lsShopEinvoicingPaymentTermsNote_de' => 'Gruppe de',
+                        'lsShopEinvoicingPaymentTermsNote_en' => 'Group en',
+                    ],
+                    str_contains($query, '`tl_member`') => [
+                        EInvoicingSnapshotFields::MEMBER_MANDATE_REFERENCE_FIELD => 'MANDATE-2026-0002',
+                        EInvoicingSnapshotFields::MEMBER_DEBTOR_IBAN_FIELD => 'DE44500105175407324931',
+                    ],
+                    default => false,
+                };
             });
         $this->connection
             ->method('update')
@@ -119,6 +137,29 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
         self::assertStringContainsString('<ram:LineOne>LS-Strasse 123</ram:LineOne>', $generatedDocument->xmlContent);
         self::assertStringContainsString('<ram:ID>3</ram:ID>', $generatedDocument->xmlContent);
         self::assertStringNotContainsString('<ram:BuyerReference>', $generatedDocument->xmlContent);
+    }
+
+    public function testGenerationTakesPaymentTermsFromThePaymentMethodAndDoesNotReadTheMemberGroup(): void
+    {
+        $this->orderData['memberGroupInfo_id'] = '1';
+        $this->orderData['customerLanguage'] = 'de';
+
+        $semanticInvoice = $this->createDocumentGenerator()->buildSemanticInvoiceForOrderId(
+            (int) $this->orderData['id'],
+            self::INVOICE_NUMBER,
+            new \DateTimeImmutable('2026-12-03')
+        );
+
+        self::assertSame('Zahlbar in 12 Tagen.', $semanticInvoice->payment['termsNote']);
+        self::assertSame(0, $semanticInvoice->payment['termsDays']);
+        self::assertSame('2026-12-03', $semanticInvoice->payment['dueDate']?->format('Y-m-d'));
+        self::assertSame(
+            [],
+            array_values(array_filter(
+                $this->fetchAssociativeQueries,
+                static fn (string $query): bool => str_contains($query, 'tl_member_group')
+            ))
+        );
     }
 
     public function testMappingFileIsUsedByBothEntryMethods(): void
@@ -202,7 +243,7 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
             $orderData,
             $framework,
             $this->connection,
-            new SemanticInvoiceBuilder(),
+            $this->createSemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
                 new VisibleInvoiceHtmlRenderer(),

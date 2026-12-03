@@ -79,6 +79,10 @@ final class EInvoicingFailureReasonFormatter
      * Der vorherige Zustand von `$GLOBALS['TL_LANG']` wird danach vollständig
      * wiederhergestellt, damit die global geladene Sprache unverändert bleibt.
      *
+     * Contao merkt sich je Sprachdatei die zuletzt geladene Sprache und
+     * überspringt ein erneutes Laden dieser Sprache. Der Merker wird deshalb
+     * zusammen mit `$GLOBALS['TL_LANG']` wiederhergestellt.
+     *
      * @return array<string, mixed>
      */
     public function loadLanguageStrings(string $language): array
@@ -87,6 +91,8 @@ final class EInvoicingFailureReasonFormatter
 
         $languageStringsExisted = array_key_exists('TL_LANG', $GLOBALS);
         $previousLanguageStrings = $GLOBALS['TL_LANG'] ?? null;
+        $loadedLanguageFiles = new \ReflectionProperty(System::class, 'arrLanguageFiles');
+        $previousLoadedLanguageFiles = $loadedLanguageFiles->getValue();
 
         try {
             $this->framework->getAdapter(System::class)->loadLanguageFile(self::LANGUAGE_FILE, $language, true);
@@ -98,6 +104,8 @@ final class EInvoicingFailureReasonFormatter
             } else {
                 unset($GLOBALS['TL_LANG']);
             }
+
+            $loadedLanguageFiles->setValue(null, $previousLoadedLanguageFiles);
         }
     }
 }

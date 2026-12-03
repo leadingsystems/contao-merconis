@@ -8,12 +8,12 @@ use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationExceptio
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\EInvoicingFieldMapping;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\PaymentAndHeaderData;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingOrderReconciliation;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
 
 use function LeadingSystems\Helpers\ls_add;
 use function LeadingSystems\Helpers\ls_div;
@@ -26,13 +26,22 @@ final class SemanticInvoiceBuilder
     private const DEFAULT_BILLED_QUANTITY_UNIT_CODE = EInvoicingCodeLists::DEFAULT_UNIT_CODE;
     private const TAX_TYPE_CODE = 'VAT';
 
+    public function __construct(
+        private readonly PaymentAndHeaderDataResolver $paymentAndHeaderDataResolver,
+    ) {
+    }
+
     /**
+     * Zahlungskonditionen, Kundennummer (BT-46), Lieferdatum (BT-72),
+     * Verkäuferkonten, Lieferantennummer (BT-29), Verwendungszweck (BT-83) und
+     * Status "bezahlt" übernimmt das Modell aus `PaymentAndHeaderDataResolver`,
+     * in der Sprache der Rechnung (Kundensprache).
+     *
      * @param array<string, mixed>                   $orderData
      * @param array<string, mixed>                   $shopSettings
      * @param array<string, mixed>                   $paymentMethod
      * @param array<string, mixed>                   $shippingMethod
      * @param array<int|string, array<string, mixed>> $taxRateDataById
-     * @param array<string, mixed>|null              $memberGroup
      * @param EInvoicingFieldMapping|null            $fieldMapping Wirksames Feldmapping der Käuferdaten; ohne Angabe das Standardmapping
      *
      * @throws InvoiceValidationException
@@ -43,7 +52,6 @@ final class SemanticInvoiceBuilder
         array $paymentMethod,
         array $shippingMethod,
         array $taxRateDataById,
-        ?array $memberGroup,
         string $invoiceNumber,
         DateTimeImmutable $invoiceDate,
         ?EInvoicingFieldMapping $fieldMapping = null,
@@ -51,12 +59,21 @@ final class SemanticInvoiceBuilder
         $violations = [];
         $fieldMapping ??= EInvoicingFieldMapping::standard();
         $personalData = $this->arrayValue($this->arrayValue($orderData, 'customerData'), 'personalData');
-
         $invoiceNumber = $this->requireString($invoiceNumber, EInvoicingErrorCode::MISSING_BT_1, $violations);
+        $paymentAndHeaderData = $this->paymentAndHeaderDataResolver->resolveWithRecords(
+            $orderData,
+            $invoiceDate,
+            $this->resolveLanguage($orderData),
+            $paymentMethod,
+            $fieldMapping,
+            $shopSettings,
+            $invoiceNumber
+        );
+
         $currencyCode = strtoupper($this->requireValue($shopSettings, 'ls_shop_currencyCode', EInvoicingErrorCode::MISSING_BT_5, $violations));
 
-        $seller = $this->buildSeller($shopSettings, $violations);
-        $buyer = $this->buildBuyer($orderData, $personalData, $fieldMapping, $violations);
+        $seller = $this->buildSeller($shopSettings, $paymentAndHeaderData, $violations);
+        $buyer = $this->buildBuyer($orderData, $personalData, $fieldMapping, $paymentAndHeaderData, $violations);
         $taxCountry = strtoupper($this->requireString(
             $orderData[EInvoicingSnapshotFields::ORDER_TAX_COUNTRY_ORDER_KEY] ?? null,
             EInvoicingErrorCode::SNAPSHOT_MISSING_TAX_COUNTRY,
@@ -78,15 +95,15 @@ final class SemanticInvoiceBuilder
         }
 
         $shipTo = $this->buildShipTo($orderData, $personalData, $fieldMapping, $taxCountry, $violations);
-        $payment = $this->buildPayment($orderData, $shopSettings, $paymentMethod, $memberGroup, $invoiceDate, $violations);
-        $deliveryDate = $this->resolveDeliveryDate($orderData, $invoiceDate);
+        $payment = $this->buildPayment($orderData, $shopSettings, $paymentMethod, $paymentAndHeaderData, $violations);
+        $deliveryDate = $paymentAndHeaderData->deliveryDate;
 
         $isGrossMode = $this->isGrossMode($orderData, $vatExemptionStatus);
         $taxClassIdsByTaxGroup = [];
         $lineItems = $this->buildLineItems($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $violations);
         $documentCharges = $this->buildDocumentCharges($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $violations);
         $taxSummaries = $this->buildTaxSummaries($orderData, $lineItems, $documentCharges, $taxClassIdsByTaxGroup, $violations);
-        $totals = $this->buildTotals($orderData, $lineItems, $documentCharges, $taxSummaries);
+        $totals = $this->buildTotals($orderData, $lineItems, $documentCharges, $taxSummaries, $paymentAndHeaderData->paid);
 
         if ($lineItems === []) {
             $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BG_25);
@@ -140,7 +157,7 @@ final class SemanticInvoiceBuilder
      *
      * @return array<string, mixed>
      */
-    private function buildSeller(array $shopSettings, array &$violations): array
+    private function buildSeller(array $shopSettings, PaymentAndHeaderData $paymentAndHeaderData, array &$violations): array
     {
         $vatId = $this->optionalString($shopSettings['ls_shop_ownVATID'] ?? null);
         $taxNumber = $this->optionalString($shopSettings['ls_shop_einvoicingSellerTaxNumber'] ?? null);
@@ -176,8 +193,7 @@ final class SemanticInvoiceBuilder
                 $violations
             ),
             'electronicAddressScheme' => $electronicAddressScheme ?? '',
-            'iban' => $this->optionalString($shopSettings['ls_shop_einvoicingSellerIban'] ?? null),
-            'bic' => $this->optionalString($shopSettings['ls_shop_einvoicingSellerBic'] ?? null),
+            'identifier' => $paymentAndHeaderData->sellerIdentifier,
             'email' => $this->optionalString($shopSettings['ls_shop_ownEmailAddress'] ?? null),
         ];
     }
@@ -193,6 +209,7 @@ final class SemanticInvoiceBuilder
         array $orderData,
         array $personalData,
         EInvoicingFieldMapping $fieldMapping,
+        PaymentAndHeaderData $paymentAndHeaderData,
         array &$violations,
     ): array {
         $originalValues = $this->arrayValue($this->arrayValue($orderData, 'customerData'), 'personalData_originalOptionValues');
@@ -240,29 +257,10 @@ final class SemanticInvoiceBuilder
             'iban' => null,
             'bic' => null,
             'email' => $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::EMAIL),
-            'identifier' => $this->resolveBuyerIdentifier($orderData, $personalData, $fieldMapping),
+            'identifier' => $paymentAndHeaderData->customerNumber,
             'contactName' => $company !== null ? $personName : null,
             'contactPhone' => $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::PHONE),
         ];
-    }
-
-    /**
-     * BT-46: Mapping-Eintrag `customerNumber`, ohne Eintrag die Kundennummer
-     * der Bestellung. Gastbestellungen tragen `customerNr` = 0 und haben
-     * keine Kundennummer (`spec/product/10-order-management.md`, Abschnitt 1.2).
-     *
-     * @param array<string, mixed> $orderData
-     * @param array<string, mixed> $personalData
-     */
-    private function resolveBuyerIdentifier(array $orderData, array $personalData, EInvoicingFieldMapping $fieldMapping): ?string
-    {
-        if (!$fieldMapping->usesOrderCustomerNumber()) {
-            return $this->mappedValue($personalData, $fieldMapping, EInvoicingFieldMapping::CUSTOMER_NUMBER);
-        }
-
-        $customerNumber = $this->optionalString($orderData['customerNr'] ?? null);
-
-        return $customerNumber === '0' ? null : $customerNumber;
     }
 
     /**
@@ -340,9 +338,8 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param array<string, mixed>      $shopSettings
-     * @param array<string, mixed>      $paymentMethod
-     * @param array<string, mixed>|null     $memberGroup
+     * @param array<string, mixed>          $shopSettings
+     * @param array<string, mixed>          $paymentMethod
      * @param list<EInvoicingFailureReason> $violations
      *
      * @return array<string, mixed>
@@ -351,8 +348,7 @@ final class SemanticInvoiceBuilder
         array $orderData,
         array $shopSettings,
         array $paymentMethod,
-        ?array $memberGroup,
-        DateTimeImmutable $invoiceDate,
+        PaymentAndHeaderData $paymentAndHeaderData,
         array &$violations,
     ): array {
         $meansCode = EInvoicingCodeLists::normalizeCode(
@@ -377,15 +373,6 @@ final class SemanticInvoiceBuilder
             $meansCode = EInvoicingCodeLists::DEFAULT_PAYMENT_MEANS_CODE;
         }
 
-        $language = $this->resolveLanguage($orderData);
-        $termsNote = PaymentTermsResolver::resolveTermsNote($memberGroup, $paymentMethod, $language);
-        $dueDate = PaymentTermsResolver::resolveDueDate(
-            $invoiceDate,
-            PaymentTermsResolver::resolveTermsDays($memberGroup, $paymentMethod)
-        );
-
-        $iban = $this->optionalString($shopSettings['ls_shop_einvoicingSellerIban'] ?? null);
-        $bic = $this->optionalString($shopSettings['ls_shop_einvoicingSellerBic'] ?? null);
         $mandateReference = $this->optionalString(
             $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] ?? null
         );
@@ -396,10 +383,7 @@ final class SemanticInvoiceBuilder
             $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] ?? null
         );
 
-        if (in_array($meansCode, [
-            EInvoicingCodeLists::DEFAULT_PAYMENT_MEANS_CODE,
-            EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE,
-        ], true) && $iban === null) {
+        if ($paymentAndHeaderData->sellerAccountRequired && $paymentAndHeaderData->sellerAccounts === []) {
             $violations[] = new EInvoicingFailureReason(
                 EInvoicingErrorCode::MISSING_BT_84,
                 ['paymentMeansCode' => $meansCode]
@@ -438,10 +422,12 @@ final class SemanticInvoiceBuilder
 
         return [
             'meansCode' => $meansCode,
-            'dueDate' => $dueDate,
-            'termsNote' => $termsNote,
-            'iban' => $iban,
-            'bic' => $bic,
+            'termsDays' => $paymentAndHeaderData->paymentTerms->termsDays,
+            'dueDate' => $paymentAndHeaderData->paymentTerms->dueDate,
+            'termsNote' => $paymentAndHeaderData->paymentTerms->termsNote,
+            'sellerAccounts' => $paymentAndHeaderData->sellerAccounts,
+            'remittanceInformation' => (string) $paymentAndHeaderData->remittanceInformation,
+            'paid' => $paymentAndHeaderData->paid,
             'mandateReference' => $mandateReference,
             'creditorId' => $creditorId,
             'debtorIban' => $debtorIban,
@@ -754,61 +740,20 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param array<string, mixed> $orderData
-     */
-    private function resolveDeliveryDate(array $orderData, DateTimeImmutable $invoiceDate): DateTimeImmutable
-    {
-        $deliveryDateOverride = $this->resolveOrderDateValue($orderData['einvoicingDeliveryDate'] ?? null);
-
-        if ($deliveryDateOverride instanceof DateTimeImmutable) {
-            return $deliveryDateOverride;
-        }
-
-        return $invoiceDate;
-    }
-
-    private function resolveOrderDateValue(mixed $value): ?DateTimeImmutable
-    {
-        if (is_int($value) || is_float($value) || (is_string($value) && is_numeric($value))) {
-            $timestamp = (int) $value;
-
-            if ($timestamp <= 0) {
-                return null;
-            }
-
-            return (new DateTimeImmutable())->setTimestamp($timestamp);
-        }
-
-        $dateValue = $this->optionalString($value);
-
-        if ($dateValue === null) {
-            return null;
-        }
-
-        foreach (['Y-m-d', 'Y-m-d H:i:s'] as $format) {
-            $resolvedDate = DateTimeImmutable::createFromFormat('!' . $format, $dateValue);
-
-            if ($resolvedDate instanceof DateTimeImmutable) {
-                return $resolvedDate;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * BT-112 = BT-109 + BT-110; BT-115 ist der Rechnungsbetrag der Bestellung;
-     * BT-114 = BT-115 - BT-112 fließt nur in den Zahlbetrag (Spec 27,
-     * Abschnitt 9.3). Ohne Rechnungsbetrag gilt BT-112 als Zahlbetrag.
+     * BT-112 = BT-109 + BT-110; BT-113 nur bei "bezahlt", dann der
+     * Rechnungsbetrag der Bestellung; BT-115 = Rechnungsbetrag - BT-113;
+     * BT-114 = Rechnungsbetrag - BT-112 fließt nur in den Zahlbetrag (Spec 27,
+     * Abschnitte 6.12 und 9.3). Ohne Rechnungsbetrag gilt BT-112 als
+     * Rechnungsbetrag.
      *
      * @param array<string, mixed>    $orderData
      * @param list<array<string, mixed>> $lineItems
      * @param list<array<string, mixed>> $documentCharges
      * @param list<array<string, mixed>> $taxSummaries
      *
-     * @return array<string, float>
+     * @return array<string, float|null>
      */
-    private function buildTotals(array $orderData, array $lineItems, array $documentCharges, array $taxSummaries): array
+    private function buildTotals(array $orderData, array $lineItems, array $documentCharges, array $taxSummaries, bool $isPaid): array
     {
         $lineTotalAmount = $this->money(array_sum(array_map(
             static fn (array $lineItem): float => (float) $lineItem['lineNetAmount'],
@@ -832,8 +777,9 @@ final class SemanticInvoiceBuilder
         )));
 
         $grandTotalAmount = $this->money($taxBasisTotalAmount + $taxTotalAmount);
-        $invoicedAmount = $this->floatValue($orderData['invoicedAmount'] ?? null);
-        $duePayableAmount = $invoicedAmount === null ? $grandTotalAmount : $this->money($invoicedAmount);
+        $orderInvoicedAmount = $this->floatValue($orderData['invoicedAmount'] ?? null);
+        $invoicedAmount = $orderInvoicedAmount === null ? $grandTotalAmount : $this->money($orderInvoicedAmount);
+        $prepaidAmount = $isPaid ? $invoicedAmount : null;
 
         return [
             'lineTotalAmount' => $lineTotalAmount,
@@ -842,8 +788,10 @@ final class SemanticInvoiceBuilder
             'taxBasisTotalAmount' => $taxBasisTotalAmount,
             'taxTotalAmount' => $taxTotalAmount,
             'grandTotalAmount' => $grandTotalAmount,
-            'duePayableAmount' => $duePayableAmount,
-            'roundingAmount' => $this->money($duePayableAmount - $grandTotalAmount),
+            'invoicedAmount' => $invoicedAmount,
+            'prepaidAmount' => $prepaidAmount,
+            'duePayableAmount' => $this->money($invoicedAmount - ($prepaidAmount ?? 0.0)),
+            'roundingAmount' => $this->money($invoicedAmount - $grandTotalAmount),
         ];
     }
 
@@ -1090,24 +1038,11 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * Wert eines Mapping-Schlüssels: Die Formularfelder werden in der
-     * angegebenen Reihenfolge mit Leerzeichen verbunden, leere und in der
-     * Bestellung fehlende Felder übersprungen.
-     *
      * @param array<string, mixed> $personalData
      */
     private function mappedValue(array $personalData, EInvoicingFieldMapping $fieldMapping, string $key): ?string
     {
-        $formFields = $fieldMapping->formFields($key);
-
-        if ($formFields === null) {
-            return null;
-        }
-
-        return $this->joinValues(array_map(
-            fn (string $formField): ?string => $this->optionalString($personalData[$formField] ?? null),
-            $formFields
-        ));
+        return $fieldMapping->resolveValue($personalData, $key);
     }
 
     /**

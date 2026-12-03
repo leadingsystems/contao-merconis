@@ -4,22 +4,26 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use DateTimeImmutable;
 use DOMDocument;
 use DOMXPath;
+use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallbacks;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\EInvoicingFieldMapping;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 
 final class ZugferdXmlGeneratorFixtureTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     /**
      * @dataProvider fixtureProvider
      *
@@ -36,15 +40,14 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         string $expectedBuyerName = 'LS-Vorname LS-Nachname',
     ): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             $invoiceNumber,
             new DateTimeImmutable($invoiceDate),
             $fieldMapping
@@ -85,31 +88,35 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
     }
 
     /**
-     * Gleicht das Referenz-XML gegen die Bestellung ab (Spec 27, Abschnitt 9.3;
-     * Impl 0027, Impl 0028, Impl 0029).
+     * Gleicht das Referenz-XML gegen die Bestellung ab (Spec 27, Abschnitte 6.12
+     * und 9.3; Impl 0027, Impl 0028, Impl 0029, Impl 0033): BT-113 nur bei einer
+     * als bezahlt ausgewiesenen Rechnung und dann gleich dem Rechnungsbetrag,
+     * BT-115 = Rechnungsbetrag - BT-113, BT-114 = Rechnungsbetrag - BT-112,
+     * BT-9 nur bei offener Rechnung.
      *
      * @dataProvider fixtureProvider
      */
     public function testReferenceXmlMatchesOrderSnapshot(string $fixtureId): void
     {
-        [$orderData] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        $isPaid = $this->isPaidFixture($orderData, $shopSettings);
 
-        $document = new DOMDocument();
-        $document->loadXML(EInvoicingFixtureLoader::loadReferenceXml($fixtureId));
-
-        $xpath = new DOMXPath($document);
-        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $xpath = $this->referenceXpath($fixtureId);
         $summationPath = '//ram:SpecifiedTradeSettlementHeaderMonetarySummation/';
 
         self::assertSame(0.0, $xpath->evaluate('count(//ram:GrossPriceProductTradePrice)'));
-        self::assertSame(1.0, $xpath->evaluate('count(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime)'));
+        self::assertSame($isPaid ? 0.0 : 1.0, $xpath->evaluate('count(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime)'));
+        self::assertSame($isPaid ? 1.0 : 0.0, $xpath->evaluate('count(' . $summationPath . 'ram:TotalPrepaidAmount)'));
 
+        $invoicedAmountInCents = $this->toCents((string) $orderData['invoicedAmount']);
         $grandTotalInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:GrandTotalAmount)'));
+        $prepaidInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:TotalPrepaidAmount)'));
         $duePayableInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:DuePayableAmount)'));
         $roundingInCents = $this->toCents($xpath->evaluate('string(' . $summationPath . 'ram:RoundingAmount)'));
 
-        self::assertSame($this->toCents((string) $orderData['invoicedAmount']), $duePayableInCents);
-        self::assertSame($duePayableInCents - $grandTotalInCents, $roundingInCents);
+        self::assertSame($isPaid ? $invoicedAmountInCents : 0, $prepaidInCents);
+        self::assertSame($invoicedAmountInCents - $prepaidInCents, $duePayableInCents);
+        self::assertSame($invoicedAmountInCents - $grandTotalInCents, $roundingInCents);
 
         $expectedTaxInCentsByGroup = $this->expectedOrderTaxInCentsByGroup($orderData);
         $actualTaxInCentsByGroup = [];
@@ -131,6 +138,106 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             $customerNumber === '' || $customerNumber === '0' ? [] : [$customerNumber],
             $buyerIdentifiers
         );
+    }
+
+    /**
+     * Zahlungsangaben des Referenz-XML nach Ebene 1 und Bestellung (Spec 27,
+     * Abschnitte 6.1, 6.2, 6.11 und 6.12; Directive 0025): je Verkäuferkonto ein
+     * BG-16 nur bei 30, 42 und 58 in der Reihenfolge der Grundeinstellungen,
+     * BT-83 genau einmal aus der Vorlage, BT-29 nur mit Lieferantennummer, BT-20
+     * bei "bezahlt" der feste Text, sonst der Text der Zahlungsmethode.
+     *
+     * @dataProvider fixtureProvider
+     */
+    public function testReferenceXmlFollowsPaymentDataRules(string $fixtureId, string $invoiceNumber): void
+    {
+        [$orderData, $shopSettings, $paymentMethod] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        $xpath = $this->referenceXpath($fixtureId);
+
+        $paymentMeansCode = (string) $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY];
+        $storedSellerAccounts = json_decode((string) ($shopSettings[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] ?? ''), true);
+        $sellerAccountIbans = is_array($storedSellerAccounts) ? array_column($storedSellerAccounts, 0) : [];
+        $expectedIbans = in_array($paymentMeansCode, ['30', '42', '58'], true) ? $sellerAccountIbans : [];
+        $expectedPaymentMeansCount = max(1, count($expectedIbans));
+
+        self::assertSame(
+            $expectedIbans,
+            $this->xpathStrings($xpath, '//ram:SpecifiedTradeSettlementPaymentMeans/ram:PayeePartyCreditorFinancialAccount/ram:IBANID')
+        );
+        self::assertSame(
+            array_fill(0, $expectedPaymentMeansCount, $paymentMeansCode),
+            $this->xpathStrings($xpath, '//ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode')
+        );
+
+        $customerNumber = trim((string) ($orderData['customerNr'] ?? ''));
+        $remittanceTemplate = (string) ($shopSettings[EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD] ?? '{invoiceNumber}');
+        $expectedRemittanceInformation = trim((string) preg_replace('/\s+/', ' ', strtr($remittanceTemplate, [
+            '{invoiceNumber}' => $invoiceNumber,
+            '{customerNumber}' => $customerNumber === '0' ? '' : $customerNumber,
+        ])));
+
+        self::assertSame(
+            [$expectedRemittanceInformation === '' ? $invoiceNumber : $expectedRemittanceInformation],
+            $this->xpathStrings($xpath, '//ram:ApplicableHeaderTradeSettlement/ram:PaymentReference')
+        );
+
+        $sellerIdentifier = trim((string) ($shopSettings[EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] ?? ''));
+
+        self::assertSame($sellerIdentifier === '' ? [] : [$sellerIdentifier], $this->xpathStrings($xpath, '//ram:SellerTradeParty/ram:ID'));
+
+        $paymentTermsNote = trim((string) ($paymentMethod['einvoicingPaymentTermsNote_de'] ?? ''));
+
+        if ($paymentTermsNote === '') {
+            $paymentTermsNote = trim((string) ($paymentMethod['einvoicingPaymentTermsNote'] ?? ''));
+        }
+
+        if ($this->isPaidFixture($orderData, $shopSettings)) {
+            $paymentTermsNote = 'Der Rechnungsbetrag ist bereits beglichen.';
+        }
+
+        self::assertSame(
+            $paymentTermsNote === '' ? [] : [$paymentTermsNote],
+            $this->xpathStrings($xpath, '//ram:SpecifiedTradePaymentTerms/ram:Description')
+        );
+    }
+
+    /**
+     * Negatives Fixture zu Fall #27: Überweisung (Code 30) ohne Verkäuferkonto
+     * ergibt keine E-Rechnung (Spec 27, Abschnitte 3.3, 6.11 und 12.991;
+     * Directive 0025, Abschnitt 6).
+     */
+    public function testBankTransferWithoutSellerAccountFixtureIsRejected(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S7-EINV-004');
+
+        self::assertSame('30', $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY]);
+        self::assertSame('', $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD]);
+
+        $xml = null;
+
+        try {
+            $invoice = $this->createSemanticInvoiceBuilder()->build(
+                $orderData,
+                $shopSettings,
+                $paymentMethod,
+                $shippingMethod,
+                $taxRates,
+                'RE-2026-0704',
+                new DateTimeImmutable('2026-12-03'),
+                $fieldMapping
+            );
+            $xml = (new ZugferdXmlGenerator())->generate($invoice);
+        } catch (InvoiceValidationException $validationException) {
+            self::assertSame(
+                [[EInvoicingErrorCode::MISSING_BT_84, ['paymentMeansCode' => '30']]],
+                array_map(
+                    static fn (EInvoicingFailureReason $failureReason): array => [$failureReason->code, $failureReason->parameters],
+                    $validationException->failureReasons
+                )
+            );
+        }
+
+        self::assertNull($xml);
     }
 
     /**
@@ -208,7 +315,7 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
      */
     public function testCouponFixtureIsRejectedBeforeXmlGeneration(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-005');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-005');
 
         self::assertCount(1, $orderData['couponsUsed']);
         self::assertSame('-10.0000', $orderData['couponsTotalValue']);
@@ -217,13 +324,12 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         $xml = null;
 
         try {
-            $invoice = (new SemanticInvoiceBuilder())->build(
+            $invoice = $this->createSemanticInvoiceBuilder()->build(
                 $orderData,
                 $shopSettings,
                 $paymentMethod,
                 $shippingMethod,
                 $taxRates,
-                $memberGroup,
                 'RE-2026-0605',
                 new DateTimeImmutable('2026-12-02'),
                 $fieldMapping
@@ -252,7 +358,7 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
      */
     public function testDeviantCheckoutFormFixtureMapsBuyerData(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-004');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-004');
         $personalData = $orderData['customerData']['personalData'];
 
         self::assertArrayNotHasKey('street', $personalData);
@@ -260,13 +366,12 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         self::assertSame(['strasse', 'hausnummer'], $fieldMapping->formFields('street'));
         self::assertSame(['kommission'], $fieldMapping->formFields('buyerReference'));
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0604',
             new DateTimeImmutable('2026-12-02'),
             $fieldMapping
@@ -288,13 +393,12 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         self::assertSame('4', $xpath->evaluate('string(' . $buyerPath . 'ram:ID)'));
 
         try {
-            (new SemanticInvoiceBuilder())->build(
+            $this->createSemanticInvoiceBuilder()->build(
                 $orderData,
                 $shopSettings,
                 $paymentMethod,
                 $shippingMethod,
                 $taxRates,
-                $memberGroup,
                 'RE-2026-0604',
                 new DateTimeImmutable('2026-12-02'),
                 EInvoicingFieldMapping::standard()
@@ -313,15 +417,14 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
 
     public function testGeneratesShipToAddressForDeviantShippingAddress(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-002');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-002');
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0402',
             new DateTimeImmutable('2026-10-14')
         );
@@ -344,15 +447,14 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
 
     public function testGeneratesSeparateSevenPercentTaxSummaryForMinimumDynamicShippingRate(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S2-EINV-010');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S2-EINV-010');
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0210',
             new DateTimeImmutable('2026-10-08')
         );
@@ -391,15 +493,14 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
 
     public function testGeneratesDeliveryDateAndExemptionReasonForIntraCommunitySupply(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-001');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-001');
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0401',
             new DateTimeImmutable('2026-10-14')
         );
@@ -429,22 +530,20 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
 
     public function testGeneratesSepaDirectDebitPaymentMeansWithMandateData(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
         $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY] = '59';
         $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = 'MANDATE-2026-0001';
         $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] = 'DE44500105175407324931';
         $paymentMethod[EInvoicingSnapshotFields::PAYMENT_METHOD_MEANS_CODE_FIELD] = '59';
         $shopSettings[EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD] = 'DE98ZZZ09999999999';
-        $shopSettings['ls_shop_einvoicingSellerIban'] = 'DE89370400440532013000';
-        $shopSettings['ls_shop_einvoicingSellerBic'] = 'COBADEFFXXX';
+        $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] = '[["DE89370400440532013000","COBADEFFXXX","Merconis GmbH"]]';
 
-        $invoice = (new SemanticInvoiceBuilder())->build(
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0059',
             new DateTimeImmutable('2026-10-08')
         );
@@ -460,8 +559,9 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         self::assertSame('59', $xpath->evaluate('string(//ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode)'));
         self::assertSame('DE98ZZZ09999999999', $xpath->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:CreditorReferenceID)'));
         self::assertSame('DE44500105175407324931', $xpath->evaluate('string(//ram:SpecifiedTradeSettlementPaymentMeans/ram:PayerPartyDebtorFinancialAccount/ram:IBANID)'));
-        self::assertSame('DE89370400440532013000', $xpath->evaluate('string(//ram:SpecifiedTradeSettlementPaymentMeans/ram:PayeePartyCreditorFinancialAccount/ram:IBANID)'));
-        self::assertSame('COBADEFFXXX', $xpath->evaluate('string(//ram:SpecifiedTradeSettlementPaymentMeans/ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID)'));
+        self::assertSame(1.0, $xpath->evaluate('count(//ram:SpecifiedTradeSettlementPaymentMeans)'));
+        self::assertSame(0.0, $xpath->evaluate('count(//ram:PayeePartyCreditorFinancialAccount)'));
+        self::assertSame(0.0, $xpath->evaluate('count(//ram:PayeeSpecifiedCreditorFinancialInstitution)'));
         self::assertSame('MANDATE-2026-0001', $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:DirectDebitMandateID)'));
     }
 
@@ -536,6 +636,42 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         return (int) round((float) $amount * 100);
     }
 
+    private function referenceXpath(string $fixtureId): DOMXPath
+    {
+        $document = new DOMDocument();
+        $document->loadXML(EInvoicingFixtureLoader::loadReferenceXml($fixtureId));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+
+        return $xpath;
+    }
+
+    /**
+     * "Bezahlt" nach Ebene 1 und Bestellung (Spec 27, Abschnitt 6.12): Die
+     * Bestellung hat in der festgelegten Statusdimension einen der festgelegten
+     * Werte.
+     *
+     * @param array<string, mixed> $orderData
+     * @param array<string, mixed> $shopSettings
+     */
+    private function isPaidFixture(array $orderData, array $shopSettings): bool
+    {
+        $paidStatusDimension = (string) ($shopSettings[EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD] ?? '');
+
+        if (!in_array($paidStatusDimension, EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSIONS, true)) {
+            return false;
+        }
+
+        $paidStatusValues = unserialize(
+            (string) ($shopSettings[EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD] ?? ''),
+            ['allowed_classes' => false]
+        );
+
+        return is_array($paidStatusValues)
+            && in_array((string) ($orderData['status0' . $paidStatusDimension] ?? ''), $paidStatusValues, true);
+    }
+
     private function canonicalizeXml(string $xml): string
     {
         $document = new DOMDocument();
@@ -553,10 +689,10 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         yield 'fixture-001' => ['S1-EINV-001', 'RE-2026-0001', '11.90', 1, ['19.00'], '58', '2026-12-02'];
         yield 'fixture-002' => ['S1-EINV-002', 'RE-2026-0002', '132.09', 3, ['19.00'], '58', '2026-12-02'];
         yield 'fixture-003' => ['S1-EINV-003', 'RE-2026-0003', '22.60', 2, ['19.00', '7.00'], '58', '2026-12-02'];
-        yield 'fixture-004' => ['S2-EINV-006', 'RE-2026-0206', '18.92', 1, ['19.00'], '58', '2026-12-02'];
-        yield 'fixture-005' => ['S2-EINV-010', 'RE-2026-0210', '28.91', 2, ['19.00', '7.00'], '58', '2026-12-02'];
-        yield 'fixture-006' => ['S3-EINV-001', '2026102677', '11.90', 1, ['19.00'], '59', '2026-12-02'];
-        yield 'fixture-007' => ['S3-EINV-002', '2026102678', '11.90', 1, ['19.00'], '68', '2026-12-02'];
+        yield 'fixture-004' => ['S2-EINV-006', 'RE-2026-0206', '18.92', 1, ['19.00'], '58', '2026-12-03'];
+        yield 'fixture-005' => ['S2-EINV-010', 'RE-2026-0210', '28.91', 2, ['19.00', '7.00'], '58', '2026-12-03'];
+        yield 'fixture-006' => ['S3-EINV-001', '2026102677', '11.90', 1, ['19.00'], '59', '2026-12-03'];
+        yield 'fixture-007' => ['S3-EINV-002', '2026102678', '11.90', 1, ['19.00'], '68', '2026-12-03'];
         yield 'fixture-008' => ['S4-EINV-001', 'RE-2026-0401', '10.00', 1, ['0.00'], '58', '2026-12-02'];
         yield 'fixture-009' => ['S4-EINV-002', 'RE-2026-0402', '11.90', 1, ['19.00'], '58', '2026-12-02'];
         yield 'fixture-010' => ['S4-EINV-003', 'RE-2026-0403', '10.00', 1, ['0.00'], '58', '2026-12-02'];
@@ -566,6 +702,10 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         yield 'fixture-014' => ['S6-EINV-002', 'RE-2026-0602', '45.83', 3, ['19.00', '7.00'], '58', '2026-12-02'];
         yield 'fixture-015' => ['S6-EINV-003', 'RE-2026-0603', '18.01', 2, ['0.00'], '58', '2026-12-02'];
         yield 'fixture-016' => ['S6-EINV-004', 'RE-2026-0604', '11.90', 1, ['19.00'], '58', '2026-12-02', 'LS-Firma GmbH'];
+        yield 'fixture-017' => ['S7-EINV-001', 'RE-2026-0701', '11.90', 1, ['19.00'], '58', '2026-12-03'];
+        yield 'fixture-018' => ['S7-EINV-002', 'RE-2026-0702', '45.83', 3, ['19.00', '7.00'], '58', '2026-12-03'];
+        yield 'fixture-019' => ['S7-EINV-003', 'RE-2026-0703', '11.90', 1, ['19.00'], '58', '2026-12-03'];
+        yield 'fixture-020' => ['S7-EINV-005', 'RE-2026-0705', '11.90', 1, ['19.00'], '58', '2026-12-03'];
     }
 
     /**

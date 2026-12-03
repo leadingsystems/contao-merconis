@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use DateTimeImmutable;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
@@ -12,8 +13,8 @@ use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\EInvoicingFieldMapping;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -23,6 +24,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     public function testStandardMappingReadsTheStandardFormFields(): void
     {
         $invoice = $this->build($this->loadOrderData(), null);
@@ -244,17 +247,16 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
      */
     private function build(array $orderData, ?array $mappingFileContent): SemanticInvoice
     {
-        [, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput(
+        [, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput(
             (string) $orderData['_fixtureId']
         );
 
-        return (new SemanticInvoiceBuilder())->build(
+        return $this->createSemanticInvoiceBuilder()->build(
             $orderData,
             $shopSettings,
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-MAPPING',
             new DateTimeImmutable('2026-12-02'),
             $this->createFieldMapping($mappingFileContent)
