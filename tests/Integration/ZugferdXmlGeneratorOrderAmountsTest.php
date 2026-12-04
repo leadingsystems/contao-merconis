@@ -40,7 +40,7 @@ final class ZugferdXmlGeneratorOrderAmountsTest extends TestCase
 
         self::assertSame(0.0, $xpath->evaluate('count(//ram:GrossPriceProductTradePrice)'));
         self::assertSame(
-            ['8.3950', '4.6636'],
+            ['8.3933', '4.6600'],
             $this->xpathStrings($xpath, '//ram:NetPriceProductTradePrice/ram:ChargeAmount')
         );
         self::assertSame(
@@ -62,11 +62,36 @@ final class ZugferdXmlGeneratorOrderAmountsTest extends TestCase
     }
 
     /**
+     * Einzelpreise mit vier Nachkommastellen auch im Nettomodus (Impl 0033).
+     */
+    public function testNetModeWritesNetPriceWithFourDecimals(): void
+    {
+        $fixtureInput = EInvoicingFixtureLoader::loadFixtureInput('S2-EINV-010');
+        $firstItemKey = array_key_first($fixtureInput[0]['items']);
+        $fixtureInput[0]['items'][$firstItemKey]['price'] = '8.3950';
+        $fixtureInput[0]['items'][$firstItemKey]['quantity'] = '10.0000';
+        $fixtureInput[0]['items'][$firstItemKey]['priceCumulative'] = '83.9500';
+        $fixtureInput[0]['tax']['2']['taxAmount'] = 15.95;
+        $fixtureInput[0]['invoicedAmount'] = '116.9100';
+
+        $xpath = $this->generateXpath($fixtureInput);
+
+        self::assertSame(
+            ['8.3950', '10.0000'],
+            $this->xpathStrings($xpath, '//ram:NetPriceProductTradePrice/ram:ChargeAmount')
+        );
+        self::assertSame(
+            ['83.95', '10.00'],
+            $this->xpathStrings($xpath, '//ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount')
+        );
+    }
+
+    /**
      * @param array<int, mixed> $fixtureInput
      */
     private function generateXpath(array $fixtureInput): DOMXPath
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = $fixtureInput;
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = $fixtureInput;
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -74,7 +99,6 @@ final class ZugferdXmlGeneratorOrderAmountsTest extends TestCase
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0904',
             new DateTimeImmutable('2026-12-02')
         );

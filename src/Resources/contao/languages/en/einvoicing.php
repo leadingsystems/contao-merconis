@@ -44,12 +44,12 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       'ls_shop_einvoicingSellerIban' => 
       array (
         0 => 'IBAN',
-        1 => 'Please optionally enter the seller IBAN for payment information in the e-invoice here.',
+        1 => 'Please enter the seller IBAN here. It is mandatory for payment methods with payment means code 30 or 58 (credit transfer) and is only transferred to the e-invoice for these codes.',
       ),
       'ls_shop_einvoicingSellerBic' => 
       array (
         0 => 'BIC',
-        1 => 'Please optionally enter the seller BIC for payment information in the e-invoice here.',
+        1 => 'Please optionally enter the seller BIC here. It is only transferred to the e-invoice for payment methods with payment means code 30 or 58 (credit transfer).',
       ),
       'ls_shop_einvoicingSellerCreditorId' => 
       array (
@@ -177,23 +177,6 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       array (
         0 => 'Buyer IBAN',
         1 => 'Please optionally enter this member\'s IBAN that belongs to the SEPA mandate here.',
-      ),
-    ),
-  ),
-  'tl_member_group' => 
-  array (
-    'lsShopEinvoicing_legend' => 'E-Invoicing',
-    'ls_contao-merconis' => 
-    array (
-      'lsShopEinvoicingPaymentTermsDays' => 
-      array (
-        0 => 'Payment terms (days)',
-        1 => 'Please optionally enter a group-specific payment terms override here.',
-      ),
-      'lsShopEinvoicingPaymentTermsNote' => 
-      array (
-        0 => 'Payment terms note',
-        1 => 'Please optionally enter a group-specific payment terms note override here.',
       ),
     ),
   ),

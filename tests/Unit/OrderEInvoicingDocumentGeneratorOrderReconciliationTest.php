@@ -62,7 +62,7 @@ final class OrderEInvoicingDocumentGeneratorOrderReconciliationTest extends Test
 
     private function useFixture(string $fixtureId): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
         $this->orderData = $orderData;
         EInvoicingConfigStub::$values = $shopSettings;
@@ -84,7 +84,6 @@ final class OrderEInvoicingDocumentGeneratorOrderReconciliationTest extends Test
             ->willReturnCallback(static fn (string $query): array|false => match (true) {
                 str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
                 str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
-                str_contains($query, 'tl_member_group') => $memberGroup,
                 default => false,
             });
     }

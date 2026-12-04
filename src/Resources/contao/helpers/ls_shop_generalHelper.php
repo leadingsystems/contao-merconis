@@ -1972,15 +1972,16 @@ class ls_shop_generalHelper
 
     /*
      * Returns tax classes as an options array. Dynamic tax classes (with ##customCalculation## wildcards)
-     * are omitted. This function is used as an options callback in DCA configurations.
+     * are omitted. A period without tax rates (NULL) does not exclude a tax class.
+     * This function is used as an options callback in DCA configurations.
      */
     public static function getNonDynamicSteuersatzOptions()
     {
         $objSteuersaetze = Database::getInstance()->prepare("
 				SELECT	*
 				FROM	`tl_ls_shop_steuersaetze`
-				WHERE	`steuerProzentPeriod1` NOT LIKE '%#%'
-					AND	`steuerProzentPeriod2` NOT LIKE '%#%'
+				WHERE	(`steuerProzentPeriod1` IS NULL OR `steuerProzentPeriod1` NOT LIKE '%#%')
+					AND	(`steuerProzentPeriod2` IS NULL OR `steuerProzentPeriod2` NOT LIKE '%#%')
 			")
             ->execute();
 

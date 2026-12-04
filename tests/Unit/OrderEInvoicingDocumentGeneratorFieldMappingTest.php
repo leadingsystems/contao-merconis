@@ -62,7 +62,7 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
         mkdir($this->projectDir, 0775, true);
         EInvoicingLanguageFileLoaderStub::reset();
 
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput(self::FIXTURE_ID);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput(self::FIXTURE_ID);
 
         $orderData['customerData']['personalData']['kommission'] = 'KOM-4711';
         $orderData['customerData']['personalData']['strasse'] = 'Hauptstraße';
@@ -87,7 +87,6 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
             ->willReturnCallback(static fn (string $query): array|false => match (true) {
                 str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
                 str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
-                str_contains($query, 'tl_member_group') => $memberGroup,
                 str_contains($query, '`tl_member`') => [
                     EInvoicingSnapshotFields::MEMBER_MANDATE_REFERENCE_FIELD => 'MANDATE-2026-0002',
                     EInvoicingSnapshotFields::MEMBER_DEBTOR_IBAN_FIELD => 'DE44500105175407324931',

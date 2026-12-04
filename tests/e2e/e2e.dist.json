@@ -1,0 +1,9 @@
+{
+  "_explanation": {
+    "_note": "Vorlage für die lokale Datei e2e.local.json (nicht versioniert): Datei kopieren und die Werte anpassen. Die Werkzeuge lesen nur die Schlüssel außerhalb von _explanation.",
+    "baseUrl": "Adresse des Shops, gegen den run-fixtures.mjs die Bestellungen per Playwright auslöst, ohne abschließenden Schrägstrich. Unter DDEV die primäre URL des Projekts (ddev describe).",
+    "fixturesDir": "Verzeichnis der E-Rechnungs-Fixtures im PCF-Repository, relativ zu tests/e2e. run-fixtures.mjs liest es auf dem Host, apply-fixture-config.php im DDEV-Container; der relative Pfad muss an beiden Stellen auf dieselben Fixtures zeigen. Der Beispielwert passt, wenn das PCF-Repository neben dem DDEV-Projektverzeichnis liegt und im Container ebenfalls neben dem Projektverzeichnis eingebunden ist."
+  },
+  "baseUrl": "https://shop.example.test",
+  "fixturesDir": "../../../../../../project-control-contao-merconis/meta/reference/e-rechnung/fixtures"
+}

@@ -79,6 +79,10 @@ services:
       $contaoLogger: '@monolog.logger.contao'
   LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator:
     public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeDetector:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\InvoiceNumberResolver: ~
   # [E-Invoicing] END
 
   LeadingSystems\MerconisBundle\FastFilter\FastFilterSessionWriter:

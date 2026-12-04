@@ -102,6 +102,50 @@ final class EInvoicingDcaHookTest extends TestCase
         );
     }
 
+    /**
+     * Die Hilfetexte dürfen Spec 27, Abschnitt 6.1, nicht widersprechen: IBAN
+     * Pflicht und Übertragung nur bei den Codes 30 und 58, BIC optional.
+     *
+     * @dataProvider sellerBankAccountHelpTextProvider
+     */
+    public function testSellerBankAccountHelpTextsNameTheCreditTransferCodes(
+        string $language,
+        string $expectedIbanHelpText,
+        string $expectedBicHelpText,
+    ): void {
+        $GLOBALS['TL_LANGUAGE'] = $language;
+        $GLOBALS['TL_DCA']['tl_lsShopSettings'] = [
+            'palettes' => [
+                'default' => '{basic_legend},ls_shop_country;{euSettings_legend},ls_shop_ownVATID;',
+            ],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_lsShopSettings');
+
+        $fields = $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields'];
+        self::assertSame($expectedIbanHelpText, $fields['ls_shop_einvoicingSellerIban']['label'][1]);
+        self::assertSame($expectedBicHelpText, $fields['ls_shop_einvoicingSellerBic']['label'][1]);
+        self::assertArrayNotHasKey('mandatory', $fields['ls_shop_einvoicingSellerIban']['eval']);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function sellerBankAccountHelpTextProvider(): iterable
+    {
+        yield 'de' => [
+            'de',
+            'Bitte tragen Sie hier die IBAN des Verkäufers ein. Sie ist Pflicht bei Zahlungsarten mit dem Zahlungsart-Code 30 oder 58 (Überweisung) und wird nur bei diesen Codes in die E-Rechnung übertragen.',
+            'Bitte tragen Sie hier optional den BIC des Verkäufers ein. Er wird nur bei Zahlungsarten mit dem Zahlungsart-Code 30 oder 58 (Überweisung) in die E-Rechnung übertragen.',
+        ];
+        yield 'en' => [
+            'en',
+            'Please enter the seller IBAN here. It is mandatory for payment methods with payment means code 30 or 58 (credit transfer) and is only transferred to the e-invoice for these codes.',
+            'Please optionally enter the seller BIC here. It is only transferred to the e-invoice for payment methods with payment means code 30 or 58 (credit transfer).',
+        ];
+    }
+
     public function testMemberDcaAddsSepaFieldsInDedicatedLegend(): void
     {
         $GLOBALS['TL_LANGUAGE'] = 'de';
@@ -136,34 +180,37 @@ final class EInvoicingDcaHookTest extends TestCase
         );
     }
 
-    public function testMemberGroupDcaAddsMultilingualOverrideFields(): void
+    /**
+     * Zahlungskonditionen stammen nur von der Zahlungsmethode (Spec 27,
+     * Abschnitt 6.2); die Mitgliedergruppe erhält keine E-Rechnungs-Felder.
+     */
+    public function testMemberGroupDcaRemainsWithoutEInvoicingFields(): void
     {
         $GLOBALS['TL_LANGUAGE'] = 'de';
-        $GLOBALS['TL_DCA']['tl_member_group'] = [
+        $memberGroupDca = [
             'config' => [],
             'palettes' => [
                 'default' => '{redirect_legend},disable,start,stop;{lsShop_legend},lsShopStandardPaymentMethod;',
             ],
             'fields' => [],
         ];
+        $GLOBALS['TL_DCA']['tl_member_group'] = $memberGroupDca;
 
         $this->hook->onLoadDataContainer('tl_member_group');
 
-        $termsDaysField = $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsDays'];
-        self::assertSame("varchar(16) NOT NULL default ''", $termsDaysField['sql']);
-        self::assertArrayNotHasKey('default', $termsDaysField);
-        self::assertArrayNotHasKey('mandatory', $termsDaysField['eval']);
-        self::assertSame(
-            "text NULL",
-            $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsNote']['sql']
-        );
-        self::assertTrue(
-            $GLOBALS['TL_DCA']['tl_member_group']['fields']['lsShopEinvoicingPaymentTermsNote']['eval']['merconis_multilanguage']
-        );
-        self::assertStringContainsString(
-            'lsShopEinvoicingPaymentTermsDays,lsShopEinvoicingPaymentTermsNote',
-            $GLOBALS['TL_DCA']['tl_member_group']['palettes']['default']
-        );
+        self::assertSame($memberGroupDca, $GLOBALS['TL_DCA']['tl_member_group']);
+        self::assertArrayNotHasKey('tl_member_group', $GLOBALS['TL_LANG']['lsShopEinvoicing'] ?? []);
+    }
+
+    public function testLanguageFilesContainNoMemberGroupPaymentTerms(): void
+    {
+        foreach ([self::LANGUAGE_FILE_DE, self::LANGUAGE_FILE_EN] as $languageFile) {
+            unset($GLOBALS['TL_LANG']['lsShopEinvoicing']);
+            require $languageFile;
+
+            self::assertArrayNotHasKey('tl_member_group', $GLOBALS['TL_LANG']['lsShopEinvoicing']);
+            self::assertStringNotContainsString('lsShopEinvoicingPaymentTerms', (string) file_get_contents($languageFile));
+        }
     }
 
     public function testOrdersDcaAddsOptionalDeliveryDateOverrideField(): void

@@ -180,7 +180,6 @@ class OrderEInvoicingDocumentGenerator
         $fieldMapping = $this->fieldMappingResolver->resolve();
         $paymentMethodId = (int) ($orderData['paymentMethod_id'] ?? 0);
         $shippingMethodId = (int) ($orderData['shippingMethod_id'] ?? 0);
-        $memberGroupId = (int) ($orderData['memberGroupInfo_id'] ?? 0);
         $taxRateIds = $this->collectTaxRateIds($orderData);
 
         return $this->semanticInvoiceBuilder->build(
@@ -189,7 +188,6 @@ class OrderEInvoicingDocumentGenerator
             $this->loadRecordById('tl_ls_shop_payment_methods', $paymentMethodId),
             $this->loadRecordById('tl_ls_shop_shipping_methods', $shippingMethodId),
             $this->loadTaxRatesByIds($taxRateIds),
-            $memberGroupId > 0 ? $this->loadRecordById('tl_member_group', $memberGroupId) : null,
             $normalizedInvoiceNumber,
             $invoiceDate ?? new DateTimeImmutable('now'),
             $fieldMapping

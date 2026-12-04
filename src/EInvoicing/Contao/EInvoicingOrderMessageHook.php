@@ -41,11 +41,10 @@ final class EInvoicingOrderMessageHook
         );
 
         $paymentMethod = $this->resolvePaymentMethod($order);
-        $memberGroup = $this->resolveMemberGroup($order);
 
         $language = $this->resolveLanguage($messageModel, $order);
-        $termsDays = PaymentTermsResolver::resolveTermsDays($memberGroup, $paymentMethod);
-        $termsNote = PaymentTermsResolver::resolveTermsNote($memberGroup, $paymentMethod, $language) ?? '';
+        $termsDays = PaymentTermsResolver::resolveTermsDays($paymentMethod);
+        $termsNote = PaymentTermsResolver::resolveTermsNote($paymentMethod, $language) ?? '';
         $dueDate = $this->formatDueDate(
             PaymentTermsResolver::resolveDueDate(new DateTimeImmutable('now'), $termsDays)
         );
@@ -154,23 +153,6 @@ final class EInvoicingOrderMessageHook
         return $this->loadRecordById(
             'tl_ls_shop_payment_methods',
             (int) ($order['paymentMethod_id'] ?? 0)
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $order
-     *
-     * @return array<string, mixed>
-     */
-    private function resolveMemberGroup(array $order): array
-    {
-        if (isset($order['memberGroup']) && is_array($order['memberGroup'])) {
-            return $order['memberGroup'];
-        }
-
-        return $this->loadRecordById(
-            'tl_member_group',
-            (int) ($order['memberGroupInfo_id'] ?? 0)
         );
     }
 

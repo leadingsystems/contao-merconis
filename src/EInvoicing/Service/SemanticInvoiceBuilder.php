@@ -32,7 +32,6 @@ final class SemanticInvoiceBuilder
      * @param array<string, mixed>                   $paymentMethod
      * @param array<string, mixed>                   $shippingMethod
      * @param array<int|string, array<string, mixed>> $taxRateDataById
-     * @param array<string, mixed>|null              $memberGroup
      * @param EInvoicingFieldMapping|null            $fieldMapping Wirksames Feldmapping der Käuferdaten; ohne Angabe das Standardmapping
      *
      * @throws InvoiceValidationException
@@ -43,7 +42,6 @@ final class SemanticInvoiceBuilder
         array $paymentMethod,
         array $shippingMethod,
         array $taxRateDataById,
-        ?array $memberGroup,
         string $invoiceNumber,
         DateTimeImmutable $invoiceDate,
         ?EInvoicingFieldMapping $fieldMapping = null,
@@ -78,7 +76,7 @@ final class SemanticInvoiceBuilder
         }
 
         $shipTo = $this->buildShipTo($orderData, $personalData, $fieldMapping, $taxCountry, $violations);
-        $payment = $this->buildPayment($orderData, $shopSettings, $paymentMethod, $memberGroup, $invoiceDate, $violations);
+        $payment = $this->buildPayment($orderData, $shopSettings, $paymentMethod, $invoiceDate, $violations);
         $deliveryDate = $this->resolveDeliveryDate($orderData, $invoiceDate);
 
         $isGrossMode = $this->isGrossMode($orderData, $vatExemptionStatus);
@@ -340,9 +338,12 @@ final class SemanticInvoiceBuilder
     }
 
     /**
-     * @param array<string, mixed>      $shopSettings
-     * @param array<string, mixed>      $paymentMethod
-     * @param array<string, mixed>|null     $memberGroup
+     * Zahlungskonditionen (BT-9, BT-20) nur aus der Zahlungsmethode
+     * (Spec 27, Abschnitt 6.2). Die IBAN des Verkäufers (BT-84) ist nur bei
+     * den Überweisungs-Codes Pflicht (Abschnitt 3.3).
+     *
+     * @param array<string, mixed>          $shopSettings
+     * @param array<string, mixed>          $paymentMethod
      * @param list<EInvoicingFailureReason> $violations
      *
      * @return array<string, mixed>
@@ -351,7 +352,6 @@ final class SemanticInvoiceBuilder
         array $orderData,
         array $shopSettings,
         array $paymentMethod,
-        ?array $memberGroup,
         DateTimeImmutable $invoiceDate,
         array &$violations,
     ): array {
@@ -378,10 +378,10 @@ final class SemanticInvoiceBuilder
         }
 
         $language = $this->resolveLanguage($orderData);
-        $termsNote = PaymentTermsResolver::resolveTermsNote($memberGroup, $paymentMethod, $language);
+        $termsNote = PaymentTermsResolver::resolveTermsNote($paymentMethod, $language);
         $dueDate = PaymentTermsResolver::resolveDueDate(
             $invoiceDate,
-            PaymentTermsResolver::resolveTermsDays($memberGroup, $paymentMethod)
+            PaymentTermsResolver::resolveTermsDays($paymentMethod)
         );
 
         $iban = $this->optionalString($shopSettings['ls_shop_einvoicingSellerIban'] ?? null);
@@ -396,10 +396,7 @@ final class SemanticInvoiceBuilder
             $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] ?? null
         );
 
-        if (in_array($meansCode, [
-            EInvoicingCodeLists::DEFAULT_PAYMENT_MEANS_CODE,
-            EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE,
-        ], true) && $iban === null) {
+        if (EInvoicingCodeLists::usesSellerBankAccount($meansCode) && $iban === null) {
             $violations[] = new EInvoicingFailureReason(
                 EInvoicingErrorCode::MISSING_BT_84,
                 ['paymentMeansCode' => $meansCode]
@@ -450,8 +447,9 @@ final class SemanticInvoiceBuilder
 
     /**
      * Nettomodus: Preis und Positionsbetrag der Bestellung (Spec 27,
-     * Abschnitt 9.1). Bruttomodus: beide durch (1 + Satz/100) geteilt,
-     * BT-146 auf vier, BT-131 auf zwei Nachkommastellen (Abschnitt 9.2).
+     * Abschnitt 9.1). Bruttomodus: BT-131 ist der Positionsbetrag geteilt
+     * durch (1 + Satz/100) auf zwei, BT-146 ist BT-131 geteilt durch die
+     * Menge auf vier Nachkommastellen (Abschnitt 9.2).
      *
      * @param array<string, mixed>                       $orderData
      * @param array<string, array<string, string>>       $taxClassIdsByTaxGroup Steuerklassen je Gruppe (Kategorie, Satz)
@@ -512,7 +510,7 @@ final class SemanticInvoiceBuilder
 
             $lineAmount = $this->floatValue($item['priceCumulative'] ?? null) ?? (float) ls_mul($unitPrice, $quantity);
             $lineNetAmount = $isGrossMode ? $this->money($this->netFromGross($lineAmount, $taxRate)) : $this->money($lineAmount);
-            $unitNetAmount = $isGrossMode ? $this->money4($this->netFromGross($unitPrice, $taxRate)) : $this->money4($unitPrice);
+            $unitNetAmount = $isGrossMode ? $this->money4((float) ls_div($lineNetAmount, $quantity)) : $this->money4($unitPrice);
 
             $this->assignTaxClassToTaxGroup(
                 $taxClassIdsByTaxGroup,

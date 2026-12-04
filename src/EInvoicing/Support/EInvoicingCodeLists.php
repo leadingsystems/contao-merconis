@@ -6,7 +6,20 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Support;
 final class EInvoicingCodeLists
 {
     public const DEFAULT_PAYMENT_MEANS_CODE = '58';
+    public const CREDIT_TRANSFER_CODE = '30';
+    public const SEPA_CREDIT_TRANSFER_CODE = '58';
     public const SEPA_DIRECT_DEBIT_CODE = '59';
+    /**
+     * Überweisungs-Codes: nur bei ihnen ist die IBAN des Verkäufers (BT-84)
+     * Pflicht und werden IBAN und BIC (BT-86) übertragen (Spec 27,
+     * Abschnitte 3.3 und 6.1).
+     *
+     * @var list<string>
+     */
+    public const SELLER_BANK_ACCOUNT_PAYMENT_MEANS_CODES = [
+        self::CREDIT_TRANSFER_CODE,
+        self::SEPA_CREDIT_TRANSFER_CODE,
+    ];
     public const DEFAULT_UNIT_CODE = 'H87';
     /**
      * Contao verwendet für Griechenland `el`, normative ISO-Quellen `gr`.
@@ -2400,6 +2413,11 @@ final class EInvoicingCodeLists
         $normalizedValue = self::normalizeCode($value);
 
         return $normalizedValue !== null && isset(self::PAYMENT_MEANS_CODES[$normalizedValue]);
+    }
+
+    public static function usesSellerBankAccount(string $paymentMeansCode): bool
+    {
+        return in_array($paymentMeansCode, self::SELLER_BANK_ACCOUNT_PAYMENT_MEANS_CODES, true);
     }
 
     public static function hasUnitCode(mixed $value): bool

@@ -44,12 +44,12 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       'ls_shop_einvoicingSellerIban' => 
       array (
         0 => 'IBAN',
-        1 => 'Bitte tragen Sie hier optional die IBAN des Verkäufers für Zahlungsinformationen in der E-Rechnung ein.',
+        1 => 'Bitte tragen Sie hier die IBAN des Verkäufers ein. Sie ist Pflicht bei Zahlungsarten mit dem Zahlungsart-Code 30 oder 58 (Überweisung) und wird nur bei diesen Codes in die E-Rechnung übertragen.',
       ),
       'ls_shop_einvoicingSellerBic' => 
       array (
         0 => 'BIC',
-        1 => 'Bitte tragen Sie hier optional den BIC des Verkäufers für Zahlungsinformationen in der E-Rechnung ein.',
+        1 => 'Bitte tragen Sie hier optional den BIC des Verkäufers ein. Er wird nur bei Zahlungsarten mit dem Zahlungsart-Code 30 oder 58 (Überweisung) in die E-Rechnung übertragen.',
       ),
       'ls_shop_einvoicingSellerCreditorId' => 
       array (
@@ -177,23 +177,6 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       array (
         0 => 'Käufer-IBAN',
         1 => 'Bitte tragen Sie hier optional die dem SEPA-Mandat zugeordnete IBAN dieses Mitglieds ein.',
-      ),
-    ),
-  ),
-  'tl_member_group' => 
-  array (
-    'lsShopEinvoicing_legend' => 'E-Rechnung',
-    'ls_contao-merconis' => 
-    array (
-      'lsShopEinvoicingPaymentTermsDays' => 
-      array (
-        0 => 'Zahlungsziel (Tage)',
-        1 => 'Bitte tragen Sie hier optional ein abweichendes Zahlungsziel für diese Mitgliedergruppe ein.',
-      ),
-      'lsShopEinvoicingPaymentTermsNote' => 
-      array (
-        0 => 'Zahlungsbedingungen',
-        1 => 'Bitte tragen Sie hier optional abweichende Zahlungsbedingungen für diese Mitgliedergruppe ein.',
       ),
     ),
   ),

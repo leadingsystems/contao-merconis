@@ -1,0 +1,11 @@
+{
+  "name": "merconis-stage-006-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify-fixtures": "PLAYWRIGHT_BROWSERS_PATH=.playwright node run-fixtures.mjs"
+  },
+  "devDependencies": {
+    "playwright": "latest"
+  }
+}

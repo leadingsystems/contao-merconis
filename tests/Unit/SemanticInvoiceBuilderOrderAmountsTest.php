@@ -17,6 +17,8 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function LeadingSystems\Helpers\ls_mul;
+
 /**
  * Modus, Beträge, Steuer und Summen aus der Bestellung sowie der Abgleich
  * mit der Bestellung (Spec 27, Abschnitte 3.7 und 9; Impl 0027, Impl 0031).
@@ -54,7 +56,7 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
 
         $invoice = $this->build($fixtureInput);
 
-        self::assertSame($expectedGrossMode ? 8.4034 : 10.0, $invoice->lineItems[0]['unitNetAmount']);
+        self::assertSame($expectedGrossMode ? 8.4 : 10.0, $invoice->lineItems[0]['unitNetAmount']);
         self::assertSame($expectedGrossMode ? 8.4 : 10.0, $invoice->lineItems[0]['lineNetAmount']);
     }
 
@@ -62,14 +64,69 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
     {
         $invoice = $this->build($this->grossOrderInput());
 
-        self::assertSame(8.395, $invoice->lineItems[0]['unitNetAmount']);
+        self::assertSame(8.3933, $invoice->lineItems[0]['unitNetAmount']);
         self::assertSame(25.18, $invoice->lineItems[0]['lineNetAmount']);
-        self::assertSame(25.185, round($invoice->lineItems[0]['unitNetAmount'] * $invoice->lineItems[0]['quantity'], 4));
-        self::assertSame(4.6636, $invoice->lineItems[1]['unitNetAmount']);
+        self::assertSame(4.66, $invoice->lineItems[1]['unitNetAmount']);
         self::assertSame(4.66, $invoice->lineItems[1]['lineNetAmount']);
         self::assertCount(1, $invoice->documentCharges);
         self::assertSame(5.51, $invoice->documentCharges[0]['amount']);
         self::assertArrayNotHasKey('unitGrossAmount', $invoice->lineItems[0]);
+    }
+
+    /**
+     * Eine Position zu 19 % im Bruttomodus; Steuer wie von Merconis aus dem
+     * Bruttobetrag berechnet.
+     *
+     * @return iterable<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5: float}>
+     */
+    public static function grossLineQuantityProvider(): iterable
+    {
+        yield 'quantity 3 (OA-03, acceptance 001 of run 009)' => ['9.9900', '3.0000', '29.9700', 4.79, 25.18, 8.3933];
+        yield 'quantity 10' => ['9.9900', '10.0000', '99.9000', 15.95, 83.95, 8.395];
+        yield 'quantity 50' => ['4.9900', '50.0000', '249.5000', 39.84, 209.66, 4.1932];
+        yield 'decimal quantity 1.5' => ['9.9800', '1.5000', '14.9700', 2.39, 12.58, 8.3867];
+    }
+
+    /**
+     * BT-146 = BT-131 / Menge auf vier Nachkommastellen; bei Mengen unter 100
+     * ergibt Menge x BT-146, kaufmännisch auf zwei Stellen gerundet, genau
+     * BT-131 (Spec 27, Abschnitt 9.2).
+     */
+    #[DataProvider('grossLineQuantityProvider')]
+    public function testGrossModeDerivesNetPriceFromLineNetAmountAndQuantity(
+        string $grossPrice,
+        string $quantity,
+        string $grossLineAmount,
+        float $orderTaxAmount,
+        float $expectedLineNetAmount,
+        float $expectedUnitNetAmount,
+    ): void {
+        $invoice = $this->build($this->singleGrossLineOrderInput($grossPrice, $quantity, $grossLineAmount, $orderTaxAmount));
+        $lineItem = $invoice->lineItems[0];
+
+        self::assertSame($expectedLineNetAmount, $lineItem['lineNetAmount']);
+        self::assertSame($expectedUnitNetAmount, $lineItem['unitNetAmount']);
+        self::assertSame(
+            $this->cents($lineItem['lineNetAmount']),
+            $this->cents((float) ls_mul($lineItem['quantity'], $lineItem['unitNetAmount']))
+        );
+        self::assertSame(0.0, $invoice->totals['roundingAmount']);
+    }
+
+    /**
+     * Ab Menge 100 kann Menge x BT-146 durch die Rundung von BT-146 um 0,01
+     * von BT-131 abweichen; BT-131 bleibt der aus dem Positionsbetrag
+     * abgeleitete Wert (Spec 27, Abschnitt 9.2).
+     */
+    public function testGrossModeKeepsLineNetAmountForLargeQuantityWhenNetPriceTimesQuantityDeviates(): void
+    {
+        $invoice = $this->build($this->singleGrossLineOrderInput('4.9900', '150.0000', '748.5000', 119.51));
+        $lineItem = $invoice->lineItems[0];
+
+        self::assertSame(628.99, $lineItem['lineNetAmount']);
+        self::assertSame(4.1933, $lineItem['unitNetAmount']);
+        self::assertSame(62900, $this->cents((float) ls_mul($lineItem['quantity'], $lineItem['unitNetAmount'])));
+        self::assertSame(748.5, $invoice->totals['grandTotalAmount']);
     }
 
     public function testGrossModeTakesTaxAndPayableAmountFromTheOrderAndShowsRoundingOnlyInThePayableAmount(): void
@@ -202,18 +259,19 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{0: string, 1: float}>
+     * @return iterable<string, array{0: string, 1: float, 2: float}>
      */
     public static function missingPriceCumulativeProvider(): iterable
     {
-        yield 'net mode' => ['net', 29.97];
-        yield 'gross mode' => ['gross', 25.18];
+        yield 'net mode' => ['net', 29.97, 9.99];
+        yield 'gross mode' => ['gross', 25.18, 8.3933];
     }
 
     #[DataProvider('missingPriceCumulativeProvider')]
     public function testLineAmountFallsBackToPriceTimesQuantityWithoutPriceCumulative(
         string $userOutputPriceType,
         float $expectedLineNetAmount,
+        float $expectedUnitNetAmount,
     ): void {
         $fixtureInput = $this->grossOrderInput();
         $fixtureInput[0]['userOutputPriceType'] = $userOutputPriceType;
@@ -224,6 +282,7 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         $invoice = $this->build($fixtureInput);
 
         self::assertSame($expectedLineNetAmount, $invoice->lineItems[0]['lineNetAmount']);
+        self::assertSame($expectedUnitNetAmount, $invoice->lineItems[0]['unitNetAmount']);
     }
 
     public function testWithoutInvoicedAmountTheGrandTotalIsThePayableAmount(): void
@@ -431,11 +490,38 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
     }
 
     /**
+     * Bruttomodus auf Basis von S2-EINV-010 mit nur der ersten Position
+     * (19 %) und ohne Zuschlag; Rechnungsbetrag = Bruttobetrag der Position.
+     *
+     * @return array<int, mixed>
+     */
+    private function singleGrossLineOrderInput(
+        string $grossPrice,
+        string $quantity,
+        string $grossLineAmount,
+        float $orderTaxAmount,
+    ): array {
+        $fixtureInput = EInvoicingFixtureLoader::loadFixtureInput('S2-EINV-010');
+        [$firstItemKey, $secondItemKey] = array_keys($fixtureInput[0]['items']);
+        unset($fixtureInput[0]['items'][$secondItemKey]);
+
+        $fixtureInput[0]['userOutputPriceType'] = 'gross';
+        $fixtureInput[0]['items'][$firstItemKey]['price'] = $grossPrice;
+        $fixtureInput[0]['items'][$firstItemKey]['quantity'] = $quantity;
+        $fixtureInput[0]['items'][$firstItemKey]['priceCumulative'] = $grossLineAmount;
+        $fixtureInput[0]['shippingMethod_amount'] = '0.0000';
+        $fixtureInput[0]['tax'] = ['2' => ['taxRate' => '19', 'taxAmount' => $orderTaxAmount]];
+        $fixtureInput[0]['invoicedAmount'] = $grossLineAmount;
+
+        return $fixtureInput;
+    }
+
+    /**
      * @param array<int, mixed> $fixtureInput
      */
     private function build(array $fixtureInput): SemanticInvoice
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = $fixtureInput;
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = $fixtureInput;
 
         return (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -443,7 +529,6 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-0904',
             new DateTimeImmutable('2026-12-02')
         );

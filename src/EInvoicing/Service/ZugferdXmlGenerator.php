@@ -103,34 +103,22 @@ final class ZugferdXmlGenerator
             $builder->setDocumentBuyerReference($invoice->buyerReference);
         }
 
-        if ($invoice->payment['meansCode'] === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE) {
-            $builder->addDocumentPaymentMean(
-                $invoice->payment['meansCode'],
-                null,
-                null,
-                null,
-                null,
-                $invoice->payment['debtorIban'],
-                $invoice->payment['iban'],
-                null,
-                null,
-                $invoice->payment['bic']
-            );
+        // Bankverbindung des Verkäufers (BT-84, BT-86) nur bei Überweisung,
+        // auch wenn sie gepflegt ist (Spec 27, Abschnitt 6.1).
+        $transfersSellerBankAccount = EInvoicingCodeLists::usesSellerBankAccount($invoice->payment['meansCode']);
 
-        } else {
-            $builder->addDocumentPaymentMean(
-                $invoice->payment['meansCode'],
-                null,
-                null,
-                null,
-                null,
-                null,
-                $invoice->payment['iban'],
-                null,
-                null,
-                $invoice->payment['bic']
-            );
-        }
+        $builder->addDocumentPaymentMean(
+            $invoice->payment['meansCode'],
+            null,
+            null,
+            null,
+            null,
+            $invoice->payment['meansCode'] === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE ? $invoice->payment['debtorIban'] : null,
+            $transfersSellerBankAccount ? $invoice->payment['iban'] : null,
+            null,
+            null,
+            $transfersSellerBankAccount ? $invoice->payment['bic'] : null
+        );
 
         if (
             $invoice->payment['termsNote'] !== null

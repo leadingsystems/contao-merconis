@@ -28,49 +28,83 @@ final class EInvoicingOrderMessageHookTest extends TestCase
                 'einvoicingPaymentTermsDays' => '14',
                 'einvoicingPaymentTermsNote_de' => 'Zahlbar innerhalb von 14 Tagen netto.',
             ],
-            'memberGroup' => [
-                'lsShopEinvoicingPaymentTermsDays' => '',
-                'lsShopEinvoicingPaymentTermsNote_de' => '',
-            ],
         ];
 
         $result = $hook->beforeSendingOrderMessage($messageModel, $order);
 
         self::assertSame('14', $result['multilanguage']['content_rawtext']);
         self::assertSame('<p>Zahlbar innerhalb von 14 Tagen netto.</p>', $result['multilanguage']['content_html']);
-        self::assertMatchesRegularExpression('/^Fällig am \d{4}-\d{2}-\d{2}$/', $result['multilanguage']['subject']);
+        self::assertSame(
+            'Fällig am ' . (new \DateTimeImmutable('now'))->modify('+14 days')->format('Y-m-d'),
+            $result['multilanguage']['subject']
+        );
     }
 
-    public function testHookUsesMemberGroupOverrideAndKeepsZero(): void
+    public function testHookIgnoresPaymentTermsOfTheMemberGroup(): void
     {
         $GLOBALS['TL_CONFIG']['dateFormat'] = 'Y-m-d';
 
         $hook = new EInvoicingOrderMessageHook(new EInvoicingMessageTypeContext());
-        $messageModel = [
-            'messageLanguage' => 'de',
-            'multilanguage' => [
-                'subject' => '##einvoicingPaymentDueDate##',
-                'content_html' => '##einvoicingPaymentTermsNote##',
-                'content_rawtext' => '##einvoicingPaymentTermsDays##',
+        $paymentMethod = [
+            'einvoicingPaymentTermsDays' => '14',
+            'einvoicingPaymentTermsNote_de' => 'Zahlbar innerhalb von 14 Tagen netto.',
+        ];
+        $orderWithMemberGroupTerms = [
+            'customerLanguage' => 'de',
+            'memberGroupInfo_id' => '2',
+            'paymentMethod' => $paymentMethod,
+            'memberGroup' => [
+                'lsShopEinvoicingPaymentTermsDays' => '0',
+                'lsShopEinvoicingPaymentTermsNote' => 'Sofort fällig.',
+                'lsShopEinvoicingPaymentTermsNote_de' => 'Sofort fällig.',
             ],
         ];
+        $orderWithoutMemberGroupTerms = [
+            'customerLanguage' => 'de',
+            'paymentMethod' => $paymentMethod,
+        ];
+
+        $resultWithMemberGroupTerms = $hook->beforeSendingOrderMessage($this->createPaymentTermsMessageModel(), $orderWithMemberGroupTerms);
+        $resultWithoutMemberGroupTerms = $hook->beforeSendingOrderMessage($this->createPaymentTermsMessageModel(), $orderWithoutMemberGroupTerms);
+
+        self::assertSame($resultWithoutMemberGroupTerms, $resultWithMemberGroupTerms);
+        self::assertSame('14', $resultWithMemberGroupTerms['multilanguage']['content_rawtext']);
+        self::assertSame('[Zahlbar innerhalb von 14 Tagen netto.]', $resultWithMemberGroupTerms['multilanguage']['content_html']);
+    }
+
+    /**
+     * @dataProvider messageLanguageTermsNoteProvider
+     */
+    public function testHookResolvesTermsNoteOfThePaymentMethodInTheMessageLanguage(
+        string $messageLanguage,
+        string $expectedTermsNote,
+    ): void {
+        $GLOBALS['TL_CONFIG']['dateFormat'] = 'Y-m-d';
+
+        $hook = new EInvoicingOrderMessageHook(new EInvoicingMessageTypeContext());
+        $messageModel = $this->createPaymentTermsMessageModel();
+        $messageModel['messageLanguage'] = $messageLanguage;
         $order = [
             'customerLanguage' => 'de',
             'paymentMethod' => [
                 'einvoicingPaymentTermsDays' => '14',
-                'einvoicingPaymentTermsNote_de' => 'Später fällig.',
-            ],
-            'memberGroup' => [
-                'lsShopEinvoicingPaymentTermsDays' => '0',
-                'lsShopEinvoicingPaymentTermsNote_de' => 'Sofort fällig.',
+                'einvoicingPaymentTermsNote_de' => 'Zahlbar innerhalb von 14 Tagen netto.',
+                'einvoicingPaymentTermsNote_en' => 'Payable within 14 days net.',
             ],
         ];
 
         $result = $hook->beforeSendingOrderMessage($messageModel, $order);
 
-        self::assertSame('0', $result['multilanguage']['content_rawtext']);
-        self::assertSame('Sofort fällig.', $result['multilanguage']['content_html']);
-        self::assertSame(date('Y-m-d'), $result['multilanguage']['subject']);
+        self::assertSame('[' . $expectedTermsNote . ']', $result['multilanguage']['content_html']);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function messageLanguageTermsNoteProvider(): iterable
+    {
+        yield 'german' => ['de', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'english' => ['en', 'Payable within 14 days net.'];
     }
 
     public function testHookFillsPaymentTermsPlaceholdersForPaymentTermsDaysZero(): void
@@ -84,10 +118,6 @@ final class EInvoicingOrderMessageHookTest extends TestCase
                 'einvoicingPaymentTermsDays' => '0',
                 'einvoicingPaymentTermsNote_de' => '',
             ],
-            'memberGroup' => [
-                'lsShopEinvoicingPaymentTermsDays' => '',
-                'lsShopEinvoicingPaymentTermsNote_de' => '',
-            ],
         ];
 
         $result = $hook->beforeSendingOrderMessage($this->createPaymentTermsMessageModel(), $order);
@@ -97,7 +127,7 @@ final class EInvoicingOrderMessageHookTest extends TestCase
         self::assertSame(date('Y-m-d'), $result['multilanguage']['subject']);
     }
 
-    public function testHookFillsPaymentTermsPlaceholdersForEmptyPaymentTermsDaysWithoutOverride(): void
+    public function testHookFillsPaymentTermsPlaceholdersForEmptyPaymentTermsDays(): void
     {
         $GLOBALS['TL_CONFIG']['dateFormat'] = 'Y-m-d';
 
@@ -108,7 +138,6 @@ final class EInvoicingOrderMessageHookTest extends TestCase
                 'einvoicingPaymentTermsDays' => '',
                 'einvoicingPaymentTermsNote_de' => '',
             ],
-            'memberGroup' => [],
         ];
 
         $result = $hook->beforeSendingOrderMessage($this->createPaymentTermsMessageModel(), $order);
@@ -215,7 +244,6 @@ final class EInvoicingOrderMessageHookTest extends TestCase
             'id' => $orderId,
             'customerLanguage' => 'de',
             'paymentMethod' => [],
-            'memberGroup' => [],
         ];
     }
 }

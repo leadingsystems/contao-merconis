@@ -98,7 +98,7 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
         $this->pdfCacheDirectory = sys_get_temp_dir() . '/merconis-sepa-mandate-fallback-tests';
         EInvoicingLanguageFileLoaderStub::reset();
 
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput(self::SEPA_FIXTURE_ID);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput(self::SEPA_FIXTURE_ID);
 
         $this->orderData = $orderData;
         EInvoicingConfigStub::$values = $shopSettings;
@@ -117,7 +117,7 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
         $this->connection->method('fetchOne')->willReturn((string) $orderData['id']);
         $this->connection
             ->method('fetchAssociative')
-            ->willReturnCallback(function (string $query) use ($paymentMethod, $shippingMethod, $memberGroup): array|false {
+            ->willReturnCallback(function (string $query) use ($paymentMethod, $shippingMethod): array|false {
                 if (str_contains($query, '`tl_member`')) {
                     $this->queriedTables[] = 'tl_member';
 
@@ -127,7 +127,6 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
                 return match (true) {
                     str_contains($query, 'tl_ls_shop_payment_methods') => $paymentMethod,
                     str_contains($query, 'tl_ls_shop_shipping_methods') => $shippingMethod,
-                    str_contains($query, 'tl_member_group') => $memberGroup,
                     default => false,
                 };
             });

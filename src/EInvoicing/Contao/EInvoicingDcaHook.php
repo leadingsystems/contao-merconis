@@ -21,7 +21,6 @@ final class EInvoicingDcaHook
 
     private const SHOP_SETTINGS_TABLE = 'tl_lsShopSettings';
     private const MEMBER_TABLE = 'tl_member';
-    private const MEMBER_GROUP_TABLE = 'tl_member_group';
     private const ORDERS_TABLE = 'tl_ls_shop_orders';
     private const PAYMENT_METHODS_TABLE = 'tl_ls_shop_payment_methods';
     private const PRODUCT_TABLE = 'tl_ls_shop_product';
@@ -44,10 +43,6 @@ final class EInvoicingDcaHook
 
             case self::MEMBER_TABLE:
                 $this->extendMemberDca();
-                return;
-
-            case self::MEMBER_GROUP_TABLE:
-                $this->extendMemberGroupDca();
                 return;
 
             case self::ORDERS_TABLE:
@@ -234,46 +229,6 @@ final class EInvoicingDcaHook
                 PaletteManipulator::POSITION_APPEND
             )
             ->applyToPalette('default', self::MEMBER_TABLE);
-    }
-
-    private function extendMemberGroupDca(): void
-    {
-        if (isset($GLOBALS['TL_DCA'][self::MEMBER_GROUP_TABLE]['fields']['lsShopEinvoicingPaymentTermsDays'])) {
-            return;
-        }
-
-        $GLOBALS['TL_DCA'][self::MEMBER_GROUP_TABLE]['fields']['lsShopEinvoicingPaymentTermsDays'] = [
-            'exclude' => true,
-            'label' => $this->fieldLabel(self::MEMBER_GROUP_TABLE, 'lsShopEinvoicingPaymentTermsDays'),
-            'inputType' => 'text',
-            'eval' => ['rgxp' => 'digit', 'maxlength' => 5, 'tl_class' => 'w50'],
-            'sql' => "varchar(16) NOT NULL default ''",
-        ];
-
-        $GLOBALS['TL_DCA'][self::MEMBER_GROUP_TABLE]['fields']['lsShopEinvoicingPaymentTermsNote'] = [
-            'exclude' => true,
-            'label' => $this->fieldLabel(self::MEMBER_GROUP_TABLE, 'lsShopEinvoicingPaymentTermsNote'),
-            'inputType' => 'textarea',
-            'eval' => [
-                'rows' => 4,
-                'tl_class' => 'clr',
-                'merconis_multilanguage' => true,
-                'merconis_multilanguage_noTopLinedGroup' => true,
-            ],
-            'sql' => "text NULL",
-        ];
-
-        PaletteManipulator::create()
-            ->addLegend(self::LEGEND_KEY, 'lsShop_legend', PaletteManipulator::POSITION_AFTER)
-            ->addField(
-                [
-                    'lsShopEinvoicingPaymentTermsDays',
-                    'lsShopEinvoicingPaymentTermsNote',
-                ],
-                self::LEGEND_KEY,
-                PaletteManipulator::POSITION_APPEND
-            )
-            ->applyToPalette('default', self::MEMBER_GROUP_TABLE);
     }
 
     private function extendOrdersDca(): void
@@ -470,7 +425,6 @@ final class EInvoicingDcaHook
         return [
             self::SHOP_SETTINGS_TABLE,
             self::MEMBER_TABLE,
-            self::MEMBER_GROUP_TABLE,
             self::ORDERS_TABLE,
             self::PAYMENT_METHODS_TABLE,
             self::PRODUCT_TABLE,

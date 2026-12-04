@@ -28,7 +28,7 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
         array $expectedLineItemNames,
     ): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -36,7 +36,6 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             $invoiceNumber,
             new DateTimeImmutable('2026-10-08'),
             $fieldMapping

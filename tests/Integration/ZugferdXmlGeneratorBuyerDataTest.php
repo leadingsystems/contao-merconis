@@ -87,7 +87,7 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
      */
     private function generateXpath(array $personalDataOverrides, string $customerNumber, ?array $mappingFileContent): DOMXPath
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
 
         foreach ($personalDataOverrides as $formField => $value) {
             $orderData['customerData']['personalData'][$formField] = $value;
@@ -105,7 +105,6 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-MAPPING',
             new DateTimeImmutable('2026-12-02'),
             $fieldMapping

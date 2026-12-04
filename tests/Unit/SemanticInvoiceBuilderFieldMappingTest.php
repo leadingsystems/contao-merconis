@@ -14,6 +14,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -228,6 +229,82 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
     }
 
     /**
+     * Leere Felder der abweichenden Lieferadresse übernehmen einzeln den Wert
+     * der Rechnungsadresse; die übrigen Felder bleiben aus der Lieferadresse
+     * (Spec 27, Abschnitt 6.7).
+     *
+     * @return iterable<string, array{0: list<string>, 1: array<string, string>}>
+     */
+    public static function emptyDeviantShippingFieldProvider(): iterable
+    {
+        yield 'name (BT-70), first and last name empty' => [
+            ['firstname_alternative', 'lastname_alternative'],
+            ['name' => 'LS-Vorname LS-Nachname'],
+        ];
+        yield 'name (BT-70), only last name empty' => [['lastname_alternative'], ['name' => 'LS-Vorname-Versand LS-Nachname']];
+        yield 'street (BT-75)' => [['street_alternative'], ['street' => 'LS-Strasse 123']];
+        yield 'city (BT-77)' => [['city_alternative'], ['city' => 'LS-Stadt']];
+        yield 'postal code (BT-78)' => [['postal_alternative'], ['postalCode' => '12345']];
+    }
+
+    /**
+     * @param list<string>          $emptiedFormFields
+     * @param array<string, string> $expectedBillingValues
+     */
+    #[DataProvider('emptyDeviantShippingFieldProvider')]
+    public function testEmptyDeviantShippingFieldTakesTheBillingValueIndividually(
+        array $emptiedFormFields,
+        array $expectedBillingValues,
+    ): void {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+
+        foreach ($emptiedFormFields as $emptiedFormField) {
+            $orderData['customerData']['personalData'][$emptiedFormField] = '';
+        }
+
+        $invoice = $this->build($orderData, null);
+
+        self::assertSame(
+            array_replace(
+                [
+                    'name' => 'LS-Vorname-Versand LS-Nachname-Versand',
+                    'street' => 'LS-Strasse 123-Versand',
+                    'addressLine2' => null,
+                    'postalCode' => '12345-Versand',
+                    'city' => 'LS-Stadt-Versand',
+                    'countryCode' => 'DE',
+                ],
+                $expectedBillingValues
+            ),
+            $invoice->shipTo
+        );
+    }
+
+    public function testDeviantShippingCompanyIsTheShipToNameAndFallsBackToTheBillingCompany(): void
+    {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+        $orderData['customerData']['personalData']['company'] = 'Rechnungsfirma GmbH';
+
+        self::assertSame('Rechnungsfirma GmbH', $this->build($orderData, null)->shipTo['name']);
+
+        $orderData['customerData']['personalData']['company_alternative'] = 'Lieferfirma GmbH';
+
+        self::assertSame('Lieferfirma GmbH', $this->build($orderData, null)->shipTo['name']);
+    }
+
+    public function testEmptyDeviantAddressLine2IsOmittedEvenIfTheBillingAddressLine2IsFilled(): void
+    {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+        $orderData['customerData']['personalData']['zusatz'] = 'Rechnungszusatz';
+        $orderData['customerData']['personalData']['lieferzusatz'] = '';
+
+        $invoice = $this->build($orderData, ['addressLine2' => 'zusatz', 'addressLine2_alternative' => 'lieferzusatz']);
+
+        self::assertNull($invoice->shipTo['addressLine2']);
+        self::assertSame('Rechnungszusatz', $invoice->buyer['addressLine2']);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function loadOrderData(string $fixtureId = 'S1-EINV-001'): array
@@ -244,7 +321,7 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
      */
     private function build(array $orderData, ?array $mappingFileContent): SemanticInvoice
     {
-        [, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup] = EInvoicingFixtureLoader::loadFixtureInput(
+        [, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput(
             (string) $orderData['_fixtureId']
         );
 
@@ -254,7 +331,6 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
             $paymentMethod,
             $shippingMethod,
             $taxRates,
-            $memberGroup,
             'RE-2026-MAPPING',
             new DateTimeImmutable('2026-12-02'),
             $this->createFieldMapping($mappingFileContent)

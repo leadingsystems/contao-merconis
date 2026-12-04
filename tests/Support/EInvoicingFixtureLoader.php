@@ -15,8 +15,10 @@ final class EInvoicingFixtureLoader
     /**
      * Element 0 ist der Order-Snapshot unverändert, wie ihn der Checkout
      * geschrieben hat; die Snapshot-Felder werden nicht neu abgeleitet.
-     * Element 6 ist das wirksame Feldmapping aus `einvoicingFieldMapping` der
-     * `konfiguration.json`; ohne Eintrag das Standardmapping.
+     * Element 5 ist das wirksame Feldmapping aus `einvoicingFieldMapping` der
+     * `konfiguration.json`; ohne Eintrag das Standardmapping. Die
+     * Mitgliedergruppe gehört nicht zur Eingabe der Erzeugung (Spec 27,
+     * Abschnitt 6.2).
      *
      * @return array{
      *   0: array<string, mixed>,
@@ -24,8 +26,7 @@ final class EInvoicingFixtureLoader
      *   2: array<string, mixed>,
      *   3: array<string, mixed>,
      *   4: array<int|string, array<string, mixed>>,
-     *   5: array<string, mixed>,
-     *   6: EInvoicingFieldMapping
+     *   5: EInvoicingFieldMapping
      * }
      */
     public static function loadFixtureInput(string $fixtureId): array
@@ -65,16 +66,11 @@ final class EInvoicingFixtureLoader
             ? $configuration['tl_ls_shop_steuersaetze']
             : [];
 
-        $memberGroups = is_array($configuration['tl_member_group'] ?? null)
-            ? $configuration['tl_member_group']
-            : [];
-        $memberGroup = self::firstRecord($memberGroups);
-
         $fieldMapping = array_key_exists(self::FIELD_MAPPING_CONFIGURATION_KEY, $configuration)
             ? EInvoicingFieldMappingResolver::fromMappingContent($configuration[self::FIELD_MAPPING_CONFIGURATION_KEY])
             : EInvoicingFieldMapping::standard();
 
-        return [$orderSnapshot, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup, $fieldMapping];
+        return [$orderSnapshot, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping];
     }
 
     public static function loadReferenceXml(string $fixtureId): string

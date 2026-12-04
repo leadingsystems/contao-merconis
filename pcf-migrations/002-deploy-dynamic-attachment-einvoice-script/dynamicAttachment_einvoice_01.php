@@ -14,6 +14,14 @@ use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGene
 
 class dynamicAttachment_einvoice_01 extends Controller
 {
+    /**
+     * Kennzeichnet die Datei als E-Rechnungs-Script. Der CLI-Befehl
+     * `merconis:einvoice:export` erkennt den Rechnungs-Nachrichtentyp an
+     * dieser Zeichenfolge im Dateiinhalt; sie muss auch in angepassten oder
+     * umbenannten Kopien erhalten bleiben.
+     */
+    public const MERCONIS_EINVOICING_SCRIPT = true;
+
     private const OUTPUT_DIRECTORY = 'files/merconisfiles/dynamicAttachmentFiles/generatedFiles';
 
     /**

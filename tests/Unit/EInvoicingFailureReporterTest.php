@@ -218,7 +218,7 @@ final class EInvoicingFailureReporterTest extends TestCase
         $hook = new EInvoicingOrderMessageHook($this->messageTypeContext);
         $hook->beforeSendingOrderMessage(
             ['pid' => (string) self::INVOICE_MESSAGE_TYPE_ID, 'messageLanguage' => 'de'],
-            ['id' => (string) self::ORDER_ID, 'paymentMethod' => [], 'memberGroup' => []]
+            ['id' => (string) self::ORDER_ID, 'paymentMethod' => []]
         );
         $reporter = $this->createReporter();
 
