@@ -8,6 +8,9 @@ declare(strict_types=1);
  * Checkout-Formular. Ohne Mapping-Datei erwartet sie die Feldnamen des
  * Merconis-Standardformulars. Weicht das eigene Formular davon ab, ordnet die
  * Mapping-Datei den Feldern der E-Rechnung die Formularfelder des Shops zu.
+ * Weitere Formularfelder, die die E-Rechnung nicht verwendet (z. B. eine
+ * Nachricht des Käufers an den Shop), brauchen keinen Eintrag und verhindern
+ * die E-Rechnung nicht; die E-Rechnung liest nur die Felder ihrer Schlüssel.
  *
  * Zielpfad der Mapping-Datei (relativ zum Contao-Projektverzeichnis):
  *

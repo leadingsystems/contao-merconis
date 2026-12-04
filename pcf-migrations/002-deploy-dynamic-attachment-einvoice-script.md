@@ -68,8 +68,11 @@ Die E-Rechnung übernimmt Käuferdaten und Lieferadresse aus den Kundendaten der
 Bestellung, also aus dem Checkout-Formular. Ohne weitere Einstellung erwartet sie die
 Feldnamen des Merconis-Standardformulars. Weicht das eigene Checkout-Formular davon ab
 (z. B. getrennte Felder für Straße und Hausnummer oder ein zusätzliches Feld für die
-Kommission), ordnet eine Mapping-Datei den Feldern der E-Rechnung die eigenen
-Formularfelder zu. Mit dem Standardformular ist keine Mapping-Datei nötig.
+Kommission, die als Käuferreferenz übertragen werden soll), ordnet eine Mapping-Datei
+den Feldern der E-Rechnung die eigenen Formularfelder zu. Mit dem Standardformular ist
+keine Mapping-Datei nötig. Weitere Formularfelder, die die E-Rechnung nicht verwendet
+(z. B. eine Nachricht des Käufers an den Shop), brauchen keinen Eintrag und verhindern
+die E-Rechnung nicht; die E-Rechnung liest nur die Felder ihrer Schlüssel.
 
 Ziel der Mapping-Datei:
 
