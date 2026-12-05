@@ -218,7 +218,9 @@ final class PaymentAndHeaderDataResolver
 
         return new PaymentTerms(
             $termsDays,
-            LocalizedFieldValueResolver::resolve($paymentMethod, self::PAYMENT_METHOD_TERMS_NOTE_FIELD, $language),
+            $this->optionalDecodedString(
+                LocalizedFieldValueResolver::resolve($paymentMethod, self::PAYMENT_METHOD_TERMS_NOTE_FIELD, $language)
+            ),
             $invoiceDate->add(new DateInterval('P' . $termsDays . 'D'))
         );
     }
@@ -324,7 +326,7 @@ final class PaymentAndHeaderDataResolver
             $sellerAccounts[] = new SellerAccount(
                 $iban,
                 $this->normalizedBankAccountIdentifier($accountRow[self::ACCOUNT_COLUMN_BIC] ?? null),
-                $this->optionalString($accountRow[self::ACCOUNT_COLUMN_ACCOUNT_NAME] ?? null)
+                $this->optionalDecodedString($accountRow[self::ACCOUNT_COLUMN_ACCOUNT_NAME] ?? null)
             );
         }
 
@@ -519,5 +521,17 @@ final class PaymentAndHeaderDataResolver
         $normalizedValue = trim((string) $value);
 
         return $normalizedValue === '' ? null : $normalizedValue;
+    }
+
+    /**
+     * Händlertexte speichert Contao mit HTML-Entities (z. B. `&#40;`, `&#39;`,
+     * `&amp;`). Datensatz, Platzhalter und Scripts erhalten den eingegebenen
+     * Text; was nach dem Dekodieren leer ist, gilt als nicht gesetzt.
+     */
+    private function optionalDecodedString(mixed $value): ?string
+    {
+        $storedText = $this->optionalString($value);
+
+        return $storedText === null ? null : $this->optionalString(StringUtil::decodeEntities($storedText));
     }
 }

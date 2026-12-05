@@ -7,6 +7,8 @@ require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
 require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
 
 use Contao\Date;
+use Contao\Email;
+use Contao\System;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook;
@@ -19,6 +21,9 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\Mailer\MailerInterface;
 
 final class EInvoicingOrderMessageHookTest extends TestCase
 {
@@ -31,6 +36,8 @@ final class EInvoicingOrderMessageHookTest extends TestCase
      */
     private array $fetchAssociativeQueries = [];
 
+    private ?ContainerInterface $previousContainer = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -42,6 +49,10 @@ final class EInvoicingOrderMessageHookTest extends TestCase
     protected function tearDown(): void
     {
         EInvoicingConfigStub::$values = [];
+
+        if ($this->previousContainer !== null) {
+            System::setContainer($this->previousContainer);
+        }
 
         parent::tearDown();
     }
@@ -66,6 +77,71 @@ final class EInvoicingOrderMessageHookTest extends TestCase
         self::assertSame('14', $result['multilanguage']['content_rawtext']);
         self::assertSame('<p>Zahlbar innerhalb von 14 Tagen netto.</p>', $result['multilanguage']['content_html']);
         self::assertSame('Fällig am 2026-12-17', $result['multilanguage']['subject']);
+    }
+
+    /**
+     * Speicherform von Contao 5.3 (`Input::encodeInput()`, Modus `encodeAll`)
+     * und `&amp;` aus Altdaten; `\1` und `$1` sind Text, kein Rückverweis.
+     */
+    public function testHookFillsTheDecodedPaymentTermsNoteAndMasksItForTheMessageBodies(): void
+    {
+        $hook = $this->createHook([
+            'einvoicingPaymentTermsDays' => '14',
+            'einvoicingPaymentTermsNote_de' => 'Zahlbar &#40;netto&#41; &amp; ohne Abzug &#60;b&#62; O&#39;Brien &#92;1 $1',
+        ]);
+        $messageModel = [
+            'messageLanguage' => 'de',
+            'multilanguage' => [
+                'subject' => '##einvoicingPaymentTermsNote##',
+                'content_html' => '<p>&#35;&#35;einvoicingPaymentTermsNote&#35;&#35;</p>',
+                'content_rawtext' => '##einvoicingPaymentTermsNote##',
+            ],
+        ];
+
+        $result = $hook->beforeSendingOrderMessage($messageModel, $this->createOrderWithPaymentMethod());
+
+        self::assertSame("Zahlbar (netto) & ohne Abzug <b> O'Brien \\1 \$1", $result['multilanguage']['subject']);
+        self::assertSame("Zahlbar (netto) & ohne Abzug &#60;b> O'Brien \\1 \$1", $result['multilanguage']['content_rawtext']);
+        self::assertSame(
+            '<p>Zahlbar (netto) &amp; ohne Abzug &lt;b&gt; O&#039;Brien \\1 $1</p>',
+            $result['multilanguage']['content_html']
+        );
+    }
+
+    /**
+     * Versandweg von `ls_shop_orderMessages`: Der Plaintext-Body läuft durch das
+     * Rawtext-Template (`strip_tags()`) und wird von `Contao\Email` dekodiert, der
+     * Betreff wird in `renderMessage()` dekodiert. Ein rohes `<` vor einer Ziffer
+     * würde `strip_tags()` als Tag-Beginn werten und den Rest des Plaintext-Bodys
+     * entfernen.
+     */
+    public function testLessThanSignOfThePaymentTermsNoteArrivesInTheSentMail(): void
+    {
+        $hook = $this->createHook([
+            'einvoicingPaymentTermsDays' => '14',
+            'einvoicingPaymentTermsNote_de' => 'Skonto 2 % bei Zahlung &#60;10 Tage &amp; O&#39;Brien',
+        ]);
+        $messageModel = [
+            'messageLanguage' => 'de',
+            'multilanguage' => [
+                'subject' => 'Rechnung: ##einvoicingPaymentTermsNote##',
+                'content_html' => '<p>##einvoicingPaymentTermsNote##</p><p>Danke! Ihr Team</p>',
+                'content_rawtext' => 'Bedingungen: ##einvoicingPaymentTermsNote##<br>Danke! Ihr Team',
+            ],
+        ];
+
+        $result = $hook->beforeSendingOrderMessage($messageModel, $this->createOrderWithPaymentMethod());
+        $email = $this->createEmail();
+        $email->subject = html_entity_decode($result['multilanguage']['subject']);
+        $email->html = $result['multilanguage']['content_html'];
+        $email->text = $this->renderRawtextTemplate($result['multilanguage']['content_rawtext']);
+
+        self::assertSame("Bedingungen: Skonto 2 % bei Zahlung <10 Tage & O'Brien\r\nDanke! Ihr Team", $email->text);
+        self::assertSame("Rechnung: Skonto 2 % bei Zahlung <10 Tage & O'Brien", $email->subject);
+        self::assertSame(
+            '<p>Skonto 2 % bei Zahlung &lt;10 Tage &amp; O&#039;Brien</p><p>Danke! Ihr Team</p>',
+            $email->html
+        );
     }
 
     public function testHookIgnoresPaymentTermsValuesOfTheMemberGroup(): void
@@ -356,6 +432,40 @@ final class EInvoicingOrderMessageHookTest extends TestCase
             $this->createPaymentAndHeaderDataResolver($connection),
             new MockClock(new DateTimeImmutable($dispatchDate)),
             $dispatchContext ?? new InvoiceMessageDispatchContext()
+        );
+    }
+
+    private function createEmail(): Email
+    {
+        $this->previousContainer ??= System::getContainer();
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.charset', 'UTF-8');
+        System::setContainer($container);
+
+        return new Email($this->createMock(MailerInterface::class));
+    }
+
+    /**
+     * Rendert das mitgelieferte Rawtext-Template mit `$this->content` wie
+     * `FrontendTemplate`.
+     */
+    private function renderRawtextTemplate(string $content): string
+    {
+        $templateData = new class ($content) {
+            public function __construct(public readonly string $content)
+            {
+            }
+        };
+        $renderTemplate = function (string $templatePath): string {
+            ob_start();
+            include $templatePath;
+
+            return (string) ob_get_clean();
+        };
+
+        return $renderTemplate->call(
+            $templateData,
+            dirname(__DIR__, 2) . '/src/Resources/contao/templates/template_merconisMessageRawtext_default.html5'
         );
     }
 

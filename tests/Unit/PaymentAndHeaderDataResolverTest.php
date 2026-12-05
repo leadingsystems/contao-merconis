@@ -45,6 +45,14 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     private const TWO_ACCOUNTS = '[["de48 6604 0018 0220 8700 00","bylad em1001","Muster GmbH"],["DE02120300000000202051","",""]]';
 
     /**
+     * Speicherform von Contao 5.3 (`Input::encodeInput()`, Modus `encodeAll`)
+     * und `&amp;` aus Altdaten.
+     */
+    private const STORED_TERMS_NOTE = 'Zahlbar in 14 Tagen &#40;netto&#41; &amp; ohne Abzug. Ihr O&#39;Brien-Team';
+
+    private const DECODED_TERMS_NOTE = "Zahlbar in 14 Tagen (netto) & ohne Abzug. Ihr O'Brien-Team";
+
+    /**
      * @var list<string>
      */
     private array $fetchAssociativeQueries = [];
@@ -179,6 +187,30 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
 
         self::assertNull($paymentTerms->termsNote);
         self::assertSame('2026-12-17', $paymentTerms->dueDate?->format('Y-m-d'));
+    }
+
+    public function testStoredEntitiesOfThePaymentTermsNoteAreDecodedForRecordPlaceholdersAndScripts(): void
+    {
+        $resolver = $this->createResolverWithDatabase(
+            ['einvoicingPaymentTermsDays' => '14', 'einvoicingPaymentTermsNote_de' => self::STORED_TERMS_NOTE],
+            $this->projectDir
+        );
+        $order = ['paymentMethod_id' => self::PAYMENT_METHOD_ID];
+        $invoiceDate = new DateTimeImmutable(self::INVOICE_DATE);
+
+        self::assertSame(self::DECODED_TERMS_NOTE, $resolver->resolve($order, $invoiceDate, 'de')->paymentTerms->termsNote);
+        self::assertSame(self::DECODED_TERMS_NOTE, $resolver->resolvePaymentTerms($order, $invoiceDate, 'de')->termsNote);
+        self::assertSame(
+            self::DECODED_TERMS_NOTE,
+            $resolver->resolvePaymentTermsWithPaidStatus($order, $invoiceDate, 'de', false)->termsNote
+        );
+    }
+
+    public function testPaymentTermsNoteThatIsEmptyAfterDecodingIsNull(): void
+    {
+        $paymentTerms = $this->resolveWithPaymentMethod(['einvoicingPaymentTermsNote_de' => '&#32;&#9;&#32;'])->paymentTerms;
+
+        self::assertNull($paymentTerms->termsNote);
     }
 
     /**
@@ -491,6 +523,21 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
             [
                 new SellerAccount('DE48660400180220870000', 'BYLADEM1001', 'Muster GmbH'),
                 new SellerAccount('DE02120300000000202051', null, null),
+            ],
+            $paymentAndHeaderData->sellerAccounts
+        );
+    }
+
+    public function testStoredEntitiesOfTheAccountNameAreDecoded(): void
+    {
+        $paymentAndHeaderData = $this->resolveSellerAccounts(
+            '[["DE02120300000000202051",""," M&amp;M O&#39;Brien &#40;Treuhand&#41; "],["DE48660400180220870000","","&#32;"]]'
+        );
+
+        self::assertEquals(
+            [
+                new SellerAccount('DE02120300000000202051', null, "M&M O'Brien (Treuhand)"),
+                new SellerAccount('DE48660400180220870000', null, null),
             ],
             $paymentAndHeaderData->sellerAccounts
         );

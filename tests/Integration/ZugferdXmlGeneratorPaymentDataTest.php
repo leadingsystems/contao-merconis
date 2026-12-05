@@ -24,7 +24,8 @@ use PHPUnit\Framework\TestCase;
  * CII-Ausgabe der Zahlungsangaben (Spec 27, Abschnitte 3.3, 6.1, 6.11, 6.12,
  * 9.3): ein BG-16 je Verkäuferkonto bei den Codes 30, 42 und 58, kein Konto
  * bei allen übrigen Codes, BT-29 ohne Kennungsschema, BT-83 einmal je
- * Dokument, BT-113/BT-114/BT-115 offen und bezahlt.
+ * Dokument, BT-113/BT-114/BT-115 offen und bezahlt. BT-20, BT-85 und BT-27
+ * enthalten den eingegebenen Text, nicht die Speicherform von Contao.
  */
 final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
 {
@@ -167,6 +168,30 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
         $xpath = $this->generateXpath($fixtureInput);
 
         self::assertSame(0.0, $xpath->evaluate('count(//ram:SellerTradeParty/ram:ID)'));
+    }
+
+    /**
+     * Speicherform von Contao 5.3 (`Input::encodeInput()`, Modus `encodeAll`)
+     * und `&amp;` aus Altdaten.
+     */
+    public function testWritesStoredEntitiesOfTermsNoteAccountNameAndSellerNameDecoded(): void
+    {
+        $fixtureInput = $this->withPaymentMeansCode(EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001'), '58');
+        $fixtureInput[1]['ls_shop_einvoicingSellerName'] = 'M&amp;M O&#39;Brien &#40;Handel&#41; GmbH';
+        $fixtureInput[1][EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] = '[["DE02120300000000202051","","M&amp;M O&#39;Brien &#40;Treuhand&#41;"]]';
+        $fixtureInput[2]['einvoicingPaymentTermsNote'] = 'Zahlbar in 14 Tagen &#40;netto&#41; &amp; ohne Abzug. Ihr O&#39;Brien-Team';
+
+        $xpath = $this->generateXpath($fixtureInput);
+
+        self::assertSame(
+            "Zahlbar in 14 Tagen (netto) & ohne Abzug. Ihr O'Brien-Team",
+            $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)')
+        );
+        self::assertSame(
+            ["M&M O'Brien (Treuhand)"],
+            $this->xpathStrings($xpath, self::PAYMENT_MEANS_PATH . '/ram:PayeePartyCreditorFinancialAccount/ram:AccountName')
+        );
+        self::assertSame(["M&M O'Brien (Handel) GmbH"], $this->xpathStrings($xpath, '//ram:SellerTradeParty/ram:Name'));
     }
 
     public function testOpenInvoiceHasNoPrepaidAmountAndKeepsTheDueDate(): void

@@ -20,6 +20,10 @@ use Psr\Clock\ClockInterface;
  */
 final class EInvoicingOrderMessageHook
 {
+    private const HTML_CONTENT_FIELD = 'content_html';
+
+    private const RAWTEXT_CONTENT_FIELD = 'content_rawtext';
+
     public function __construct(
         private readonly EInvoicingMessageTypeContext $messageTypeContext,
         private readonly PaymentAndHeaderDataResolver $paymentAndHeaderDataResolver,
@@ -39,7 +43,9 @@ final class EInvoicingOrderMessageHook
      * übergebenen Bestellung (`spec/product/27-e-invoicing.md`,
      * Abschnitt 6.2). Bei einer als bezahlt geltenden Rechnung sind
      * Zahlungsziel und Fälligkeitsdatum leer und der Text ist der feste Text
-     * (Abschnitt 6.12).
+     * (Abschnitt 6.12). Die Werte sind dekodierter Text; der HTML-Body
+     * erhält sie HTML-maskiert, der Plaintext-Body mit maskiertem `<` und der
+     * Betreff unverändert.
      *
      * @param array<string, mixed> $messageModel
      * @param array<string, mixed> $order
@@ -64,14 +70,18 @@ final class EInvoicingOrderMessageHook
             'einvoicingPaymentDueDate' => $paymentTerms->dueDate === null ? '' : $this->formatDueDate($paymentTerms->dueDate),
         ];
 
-        foreach (['subject', 'content_html', 'content_rawtext'] as $field) {
+        foreach (['subject', self::HTML_CONTENT_FIELD, self::RAWTEXT_CONTENT_FIELD] as $field) {
             if (!array_key_exists($field, $messageModel['multilanguage'])) {
                 continue;
             }
 
             $messageModel['multilanguage'][$field] = $this->replacePlaceholders(
                 $messageModel['multilanguage'][$field],
-                $replacements
+                match ($field) {
+                    self::HTML_CONTENT_FIELD => $this->escapeForHtml($replacements),
+                    self::RAWTEXT_CONTENT_FIELD => $this->escapeForRawtextTemplate($replacements),
+                    default => $replacements,
+                }
             );
         }
 
@@ -145,14 +155,46 @@ final class EInvoicingOrderMessageHook
         $text = is_scalar($value) ? (string) $value : '';
 
         foreach ($replacements as $placeholder => $replacement) {
-            $text = preg_replace(
+            $text = preg_replace_callback(
                 '/(&#35;&#35;' . preg_quote($placeholder, '/') . '&#35;&#35;)|(##' . preg_quote($placeholder, '/') . '##)/siU',
-                $replacement,
+                static fn (): string => $replacement,
                 $text
             ) ?? $text;
         }
 
         return $text;
+    }
+
+    /**
+     * `ENT_HTML401`, weil nicht jeder Mail-Client `&apos;` darstellt.
+     *
+     * @param array<string, string> $replacements
+     *
+     * @return array<string, string>
+     */
+    private function escapeForHtml(array $replacements): array
+    {
+        return array_map(
+            static fn (string $replacement): string => htmlspecialchars($replacement, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401, 'UTF-8'),
+            $replacements
+        );
+    }
+
+    /**
+     * Das Rawtext-Template wendet `strip_tags()` an und würde ab einem rohen `<`
+     * Text entfernen. `&#60;` ist die Speicherform von Contao; `Contao\Email`
+     * dekodiert den Plaintext-Body beim Versand.
+     *
+     * @param array<string, string> $replacements
+     *
+     * @return array<string, string>
+     */
+    private function escapeForRawtextTemplate(array $replacements): array
+    {
+        return array_map(
+            static fn (string $replacement): string => str_replace('<', '&#60;', $replacement),
+            $replacements
+        );
     }
 
     private function optionalPositiveInt(mixed $value): ?int

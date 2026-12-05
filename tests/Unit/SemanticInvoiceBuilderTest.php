@@ -111,6 +111,60 @@ final class SemanticInvoiceBuilderTest extends TestCase
         );
     }
 
+    /**
+     * Speicherform von Contao 5.3 für Textfelder ohne `decodeEntities`
+     * (`Input::encodeInput()`, Modus `encodeAll`) und `&amp;` aus Altdaten.
+     */
+    public function testBuildDecodesStoredEntitiesOfTheSellerMasterData(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY] = '59';
+        $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = 'MANDATE-2026-0001';
+        $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] = 'DE44500105175407324931';
+        $shopSettings['ls_shop_einvoicingSellerName'] = 'M&amp;M O&#39;Brien &#40;Handel&#41; GmbH';
+        $shopSettings['ls_shop_einvoicingSellerStreet'] = 'O&#39;Connell-Straße 1 &#40;Hof&#41;';
+        $shopSettings['ls_shop_einvoicingSellerPostalCode'] = '&#40;80331&#41;';
+        $shopSettings['ls_shop_einvoicingSellerCity'] = 'München &amp; Umland';
+        $shopSettings['ls_shop_einvoicingSellerTaxNumber'] = '143/123/45678 &#40;FA München&#41;';
+        $shopSettings['ls_shop_einvoicingSellerElectronicAddress'] = 'o&#39;brien@example.com';
+        $shopSettings[EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD] = 'DE98ZZZ09999999999 &#40;Test&#41;';
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0059',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame("M&M O'Brien (Handel) GmbH", $invoice->seller['name']);
+        self::assertSame("O'Connell-Straße 1 (Hof)", $invoice->seller['street']);
+        self::assertSame('(80331)', $invoice->seller['postalCode']);
+        self::assertSame('München & Umland', $invoice->seller['city']);
+        self::assertSame('143/123/45678 (FA München)', $invoice->seller['taxNumber']);
+        self::assertSame("o'brien@example.com", $invoice->seller['electronicAddress']);
+        self::assertSame('DE98ZZZ09999999999 (Test)', $invoice->payment['creditorId']);
+    }
+
+    public function testBuildRejectsSellerNameThatIsEmptyAfterDecoding(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $shopSettings['ls_shop_einvoicingSellerName'] = '&#32;&#9;&#32;';
+
+        $failureReasons = $this->buildExpectingFailureReasons(
+            [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates],
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame(
+            [[EInvoicingErrorCode::MISSING_BT_27, []]],
+            $this->describeFailureReasons($failureReasons)
+        );
+    }
+
     public function testBuildReportsMultipleMissingSellerFieldsAsIndividualReasons(): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');

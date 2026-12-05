@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\EInvoicing\Service;
 
+use Contao\StringUtil;
 use DateTimeImmutable;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
@@ -160,7 +161,7 @@ final class SemanticInvoiceBuilder
     private function buildSeller(array $shopSettings, PaymentAndHeaderData $paymentAndHeaderData, array &$violations): array
     {
         $vatId = $this->optionalString($shopSettings['ls_shop_ownVATID'] ?? null);
-        $taxNumber = $this->optionalString($shopSettings['ls_shop_einvoicingSellerTaxNumber'] ?? null);
+        $taxNumber = $this->optionalString($this->decodedShopSetting($shopSettings, 'ls_shop_einvoicingSellerTaxNumber'));
         $electronicAddressScheme = EInvoicingCodeLists::normalizeCode(
             $shopSettings['ls_shop_einvoicingSellerElectronicAddressScheme'] ?? null
         );
@@ -179,14 +180,14 @@ final class SemanticInvoiceBuilder
         }
 
         return [
-            'name' => $this->requireValue($shopSettings, 'ls_shop_einvoicingSellerName', EInvoicingErrorCode::MISSING_BT_27, $violations),
-            'street' => $this->requireValue($shopSettings, 'ls_shop_einvoicingSellerStreet', EInvoicingErrorCode::MISSING_BT_35, $violations),
-            'postalCode' => $this->requireValue($shopSettings, 'ls_shop_einvoicingSellerPostalCode', EInvoicingErrorCode::MISSING_BT_38, $violations),
-            'city' => $this->requireValue($shopSettings, 'ls_shop_einvoicingSellerCity', EInvoicingErrorCode::MISSING_BT_37, $violations),
+            'name' => $this->requireDecodedShopSetting($shopSettings, 'ls_shop_einvoicingSellerName', EInvoicingErrorCode::MISSING_BT_27, $violations),
+            'street' => $this->requireDecodedShopSetting($shopSettings, 'ls_shop_einvoicingSellerStreet', EInvoicingErrorCode::MISSING_BT_35, $violations),
+            'postalCode' => $this->requireDecodedShopSetting($shopSettings, 'ls_shop_einvoicingSellerPostalCode', EInvoicingErrorCode::MISSING_BT_38, $violations),
+            'city' => $this->requireDecodedShopSetting($shopSettings, 'ls_shop_einvoicingSellerCity', EInvoicingErrorCode::MISSING_BT_37, $violations),
             'countryCode' => strtoupper($this->requireValue($shopSettings, 'ls_shop_country', EInvoicingErrorCode::MISSING_BT_40, $violations)),
             'vatId' => $vatId,
             'taxNumber' => $taxNumber,
-            'electronicAddress' => $this->requireValue(
+            'electronicAddress' => $this->requireDecodedShopSetting(
                 $shopSettings,
                 'ls_shop_einvoicingSellerElectronicAddress',
                 EInvoicingErrorCode::MISSING_BT_34,
@@ -377,7 +378,7 @@ final class SemanticInvoiceBuilder
             $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] ?? null
         );
         $creditorId = $this->optionalString(
-            $shopSettings[EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD] ?? null
+            $this->decodedShopSetting($shopSettings, EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD)
         );
         $debtorIban = $this->optionalString(
             $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] ?? null
@@ -932,6 +933,33 @@ final class SemanticInvoiceBuilder
     private function requireValue(array $values, string $key, EInvoicingErrorCode $missingValueCode, array &$violations): string
     {
         return $this->requireString($values[$key] ?? null, $missingValueCode, $violations);
+    }
+
+    /**
+     * @param array<string, mixed>          $shopSettings
+     * @param list<EInvoicingFailureReason> $violations
+     */
+    private function requireDecodedShopSetting(
+        array $shopSettings,
+        string $key,
+        EInvoicingErrorCode $missingValueCode,
+        array &$violations,
+    ): string {
+        return $this->requireString($this->decodedShopSetting($shopSettings, $key), $missingValueCode, $violations);
+    }
+
+    /**
+     * Die Verkäuferstammdaten sind Textfelder ohne `decodeEntities`; Contao
+     * speichert sie mit HTML-Entities (z. B. `&#40;`, `&#39;`, `&amp;`). Das
+     * Modell enthält den eingegebenen Text.
+     *
+     * @param array<string, mixed> $shopSettings
+     */
+    private function decodedShopSetting(array $shopSettings, string $key): mixed
+    {
+        $storedValue = $shopSettings[$key] ?? null;
+
+        return is_string($storedValue) ? StringUtil::decodeEntities($storedValue) : $storedValue;
     }
 
     /**
