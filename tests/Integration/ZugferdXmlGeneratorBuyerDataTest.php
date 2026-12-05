@@ -19,7 +19,8 @@ use PHPUnit\Framework\TestCase;
  * CII-Pfade von BT-10, BT-46, BT-51, BG-9 (BT-56, BT-57) und der zweiten
  * Adresszeile der Lieferanschrift (BT-76) nach dem technischen Anhang
  * EN16931 des ZUGFeRD-2.5.2-Pakets. Käuferdaten und Lieferadresse enthalten
- * den eingegebenen Text, nicht die Speicherform von Contao.
+ * den eingegebenen Text, nicht die Speicherform von Contao. Eine abweichende
+ * Lieferadresse (BG-13) stammt nur aus ihren eigenen Feldern.
  */
 final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
 {
@@ -126,6 +127,55 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
         self::assertSame("Am O'Hara-Platz 2", $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:LineOne)'));
         self::assertSame('10115', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:PostcodeCode)'));
         self::assertSame('Berlin {{Mitte}}', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:CityName)'));
+    }
+
+    public function testWritesTheNameOfTheDeviantShippingAddressInsteadOfTheBillingCompany(): void
+    {
+        $xpath = $this->generateXpath(
+            [
+                'company' => 'Müller GmbH',
+                'firstname_alternative' => 'Liam',
+                'lastname_alternative' => 'O&#39;Neill &#40;Lager&#41;',
+                'company_alternative' => '',
+                'street_alternative' => 'Lagerweg 1 &#35;3',
+                'postal_alternative' => '10115',
+                'city_alternative' => 'Berlin',
+            ],
+            '0',
+            null,
+            ['useDeviantShippingAddress' => '1', 'country_alternative' => 'de']
+        );
+
+        self::assertSame('Müller GmbH', $xpath->evaluate('string(' . self::BUYER . '/ram:Name)'));
+        self::assertSame("Liam O'Neill (Lager)", $xpath->evaluate('string(' . self::SHIP_TO . '/ram:Name)'));
+        self::assertSame('Lagerweg 1 #3', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:LineOne)'));
+        self::assertSame('DE', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:CountryID)'));
+    }
+
+    public function testOmitsEmptyFieldsOfTheDeviantShippingAddressButKeepsTheCountry(): void
+    {
+        $xpath = $this->generateXpath(
+            [
+                'company' => 'Müller GmbH',
+                'firstname_alternative' => '',
+                'lastname_alternative' => '',
+                'company_alternative' => '',
+                'street_alternative' => '',
+                'postal_alternative' => '',
+                'city_alternative' => '',
+            ],
+            '0',
+            null,
+            ['useDeviantShippingAddress' => '1', 'country_alternative' => 'de']
+        );
+
+        self::assertSame(1.0, $xpath->evaluate('count(' . self::SHIP_TO . ')'));
+        self::assertSame(0.0, $xpath->evaluate('count(' . self::SHIP_TO . '/ram:Name)'));
+        self::assertSame(['PostalTradeAddress'], $this->childElementNames($xpath, self::SHIP_TO));
+        self::assertSame(['CountryID'], $this->childElementNames($xpath, self::SHIP_TO . '/ram:PostalTradeAddress'));
+        self::assertSame('DE', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:CountryID)'));
+        self::assertSame('Müller GmbH', $xpath->evaluate('string(' . self::BUYER . '/ram:Name)'));
+        self::assertSame('LS-Strasse 123', $xpath->evaluate('string(' . self::BUYER . '/ram:PostalTradeAddress/ram:LineOne)'));
     }
 
     public function testOmitsTheNewElementsWithoutValues(): void

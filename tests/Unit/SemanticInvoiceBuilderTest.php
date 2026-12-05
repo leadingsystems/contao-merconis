@@ -11,6 +11,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallba
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
@@ -783,6 +784,80 @@ final class SemanticInvoiceBuilderTest extends TestCase
         self::assertSame('DE', $invoice->shipTo['countryCode']);
     }
 
+    public function testBuildTakesTheShipToNameFromTheShipToPersonInsteadOfTheBillingCompany(): void
+    {
+        $invoice = $this->buildWithPersonalData('S4-EINV-002', ['company' => 'Müller GmbH']);
+
+        self::assertSame('LS-Vorname-Versand LS-Nachname-Versand', $invoice->shipTo['name']);
+        self::assertSame('LS-Strasse 123-Versand', $invoice->shipTo['street']);
+        self::assertSame('Müller GmbH', $invoice->buyer['name']);
+        self::assertSame('LS-Vorname LS-Nachname', $invoice->buyer['contactName']);
+    }
+
+    public function testBuildTakesTheShipToCompanyAsShipToName(): void
+    {
+        $invoice = $this->buildWithPersonalData('S4-EINV-002', [
+            'company' => 'Müller GmbH',
+            'company_alternative' => 'Lager GmbH',
+        ]);
+
+        self::assertSame('Lager GmbH', $invoice->shipTo['name']);
+        self::assertSame('Müller GmbH', $invoice->buyer['name']);
+    }
+
+    /**
+     * Leere und fehlende Formularfelder der Lieferadresse werden gleich
+     * behandelt.
+     */
+    public function testBuildOmitsEmptyShipToFieldsWithoutFallingBackToTheBillingAddress(): void
+    {
+        $invoice = $this->buildWithPersonalData('S4-EINV-002', [
+            'company' => 'Müller GmbH',
+            'company_alternative' => '',
+            'firstname_alternative' => '',
+            'lastname_alternative' => '  ',
+            'street_alternative' => '',
+            'postal_alternative' => null,
+            'city_alternative' => null,
+        ]);
+
+        self::assertNull($invoice->shipTo['name']);
+        self::assertNull($invoice->shipTo['street']);
+        self::assertNull($invoice->shipTo['addressLine2']);
+        self::assertNull($invoice->shipTo['postalCode']);
+        self::assertNull($invoice->shipTo['city']);
+        self::assertSame('DE', $invoice->shipTo['countryCode']);
+        self::assertSame('Müller GmbH', $invoice->buyer['name']);
+        self::assertSame('LS-Strasse 123', $invoice->buyer['street']);
+        self::assertSame('12345', $invoice->buyer['postalCode']);
+        self::assertSame('LS-Stadt', $invoice->buyer['city']);
+    }
+
+    public function testBuildWithoutDeviantShippingAddressTakesTheShipToAddressFromTheBillingAddress(): void
+    {
+        $alternativeAddress = [
+            'company_alternative' => 'Lager GmbH',
+            'firstname_alternative' => 'Liam',
+            'lastname_alternative' => 'Lager',
+            'street_alternative' => 'Lagerweg 1',
+            'postal_alternative' => '10115',
+            'city_alternative' => 'Berlin',
+        ];
+
+        $invoiceWithCompany = $this->buildWithPersonalData('S1-EINV-001', ['company' => 'Muster GmbH', ...$alternativeAddress]);
+
+        self::assertSame('Muster GmbH', $invoiceWithCompany->shipTo['name']);
+        self::assertSame('LS-Strasse 123', $invoiceWithCompany->shipTo['street']);
+        self::assertSame('12345', $invoiceWithCompany->shipTo['postalCode']);
+        self::assertSame('LS-Stadt', $invoiceWithCompany->shipTo['city']);
+        self::assertSame('DE', $invoiceWithCompany->shipTo['countryCode']);
+
+        $invoiceWithoutCompany = $this->buildWithPersonalData('S1-EINV-001', ['company' => '', ...$alternativeAddress]);
+
+        self::assertSame('LS-Vorname LS-Nachname', $invoiceWithoutCompany->shipTo['name']);
+        self::assertSame('LS-Strasse 123', $invoiceWithoutCompany->shipTo['street']);
+    }
+
     public function testBuildAddsDeliveryDateAndExemptionReasonForIntraCommunitySupply(): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-001');
@@ -1085,6 +1160,35 @@ final class SemanticInvoiceBuilderTest extends TestCase
         }
 
         self::fail('Expected an InvoiceValidationException.');
+    }
+
+    /**
+     * `null` entfernt das Formularfeld aus den Kundendaten.
+     *
+     * @param array<string, string|null> $personalDataOverrides
+     */
+    private function buildWithPersonalData(string $fixtureId, array $personalDataOverrides): SemanticInvoice
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+
+        foreach ($personalDataOverrides as $formField => $value) {
+            if ($value === null) {
+                unset($orderData['customerData']['personalData'][$formField]);
+                continue;
+            }
+
+            $orderData['customerData']['personalData'][$formField] = $value;
+        }
+
+        return $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0402',
+            new DateTimeImmutable('2026-10-14')
+        );
     }
 
     /**

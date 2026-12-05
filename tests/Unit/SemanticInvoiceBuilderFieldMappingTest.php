@@ -219,15 +219,24 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
         self::assertSame('Rechnungszusatz', $invoice->buyer['addressLine2']);
     }
 
-    public function testDeviantShippingAddressFallsBackToTheMappedBillingValuePerField(): void
+    public function testDeviantShippingAddressDoesNotFallBackToTheMappedBillingValuePerField(): void
     {
         $orderData = $this->loadOrderData('S4-EINV-002');
         $orderData['customerData']['personalData']['street_alternative'] = '';
         $orderData['customerData']['personalData']['strasse'] = 'Rechnungsweg 1';
+        $orderData['customerData']['personalData']['ort'] = 'Rechnungsort';
 
-        $invoice = $this->build($orderData, ['street' => 'strasse']);
+        $invoice = $this->build($orderData, [
+            'street' => 'strasse',
+            'city' => 'ort',
+            'city_alternative' => 'lieferort',
+        ]);
 
-        self::assertSame('Rechnungsweg 1', $invoice->shipTo['street']);
+        self::assertNull($invoice->shipTo['street']);
+        self::assertNull($invoice->shipTo['city']);
+        self::assertSame('12345-Versand', $invoice->shipTo['postalCode']);
+        self::assertSame('Rechnungsweg 1', $invoice->buyer['street']);
+        self::assertSame('Rechnungsort', $invoice->buyer['city']);
     }
 
     /**

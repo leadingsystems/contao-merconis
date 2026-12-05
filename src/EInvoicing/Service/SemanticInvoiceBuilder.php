@@ -265,6 +265,12 @@ final class SemanticInvoiceBuilder
     }
 
     /**
+     * Bei abweichender Lieferadresse stammen Name, Straße, Adresszusatz, PLZ
+     * und Ort nur aus den Feldern der Lieferadresse, ohne Rückfall auf die
+     * Rechnungsadresse (Spec 27, Abschnitte 6.7 und 6.10); ein leeres Feld
+     * bleibt `null`. Nur das Land (BT-80) fällt auf Rechnungs- und Steuerland
+     * zurück (Abschnitt 7.1).
+     *
      * @param array<string, mixed>          $orderData
      * @param array<string, mixed>          $personalData
      * @param list<EInvoicingFailureReason> $violations
@@ -306,10 +312,6 @@ final class SemanticInvoiceBuilder
             }
         }
 
-        $addressLine2Key = $useAlternativeAddress
-            ? EInvoicingFieldMapping::ADDRESS_LINE_2_ALTERNATIVE
-            : EInvoicingFieldMapping::ADDRESS_LINE_2;
-
         return [
             'name' => $this->resolveShipToName($personalData, $fieldMapping, $useAlternativeAddress),
             'street' => $this->resolveShipToValue(
@@ -319,7 +321,13 @@ final class SemanticInvoiceBuilder
                 EInvoicingFieldMapping::STREET_ALTERNATIVE,
                 $useAlternativeAddress
             ),
-            'addressLine2' => $this->mappedValue($personalData, $fieldMapping, $addressLine2Key),
+            'addressLine2' => $this->resolveShipToValue(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::ADDRESS_LINE_2,
+                EInvoicingFieldMapping::ADDRESS_LINE_2_ALTERNATIVE,
+                $useAlternativeAddress
+            ),
             'postalCode' => $this->resolveShipToValue(
                 $personalData,
                 $fieldMapping,
@@ -1062,15 +1070,7 @@ final class SemanticInvoiceBuilder
         string $alternativeKey,
         bool $useAlternativeAddress,
     ): ?string {
-        if ($useAlternativeAddress) {
-            $alternativeValue = $this->mappedValue($personalData, $fieldMapping, $alternativeKey);
-
-            if ($alternativeValue !== null) {
-                return $alternativeValue;
-            }
-        }
-
-        return $this->mappedValue($personalData, $fieldMapping, $billingKey);
+        return $this->mappedValue($personalData, $fieldMapping, $useAlternativeAddress ? $alternativeKey : $billingKey);
     }
 
     /**
