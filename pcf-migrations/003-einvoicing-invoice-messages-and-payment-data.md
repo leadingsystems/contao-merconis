@@ -342,8 +342,8 @@ class dynamicAttachment_projectInvoice_01 extends Controller implements InvoiceA
    wird zusammen mit der klassischen PDF-Rechnung im selben Modell versendet.
 6. **Optional: weitere Angaben pflegen.** Unter "Grundeinstellungen", Bereich
    "E-Rechnung":
-   - "Lieferantennummer": Kennung des Shops beim Käufer (BT-29), ein Wert für alle
-     Rechnungen. Leer: keine Lieferantennummer.
+   - "Lieferantennummer": Kennung des Shops, unter der alle Käufer ihn führen (BT-29), ein
+     Wert für alle Rechnungen. Leer: keine Lieferantennummer.
    - "Vorlage für den Verwendungszweck" (BT-83): Platzhalter `{invoiceNumber}` und
      `{customerNumber}`, Vorgabe `{invoiceNumber}`. Andere Platzhalter werden beim
      Speichern abgelehnt.

@@ -55,6 +55,7 @@ final class EInvoicingLanguageKeysTest extends TestCase
         }
 
         yield 'payment terms note description' => [[...$paymentMethodsScope, 'einvoicingPaymentTermsNote', '1']];
+        yield 'additional info label' => [[...$paymentMethodsScope, 'additionalInfoLabel']];
         yield 'additional info explanation' => [[...$paymentMethodsScope, 'additionalInfoExplanation']];
         yield 'paid invoice note' => [['MSC', 'ls_contao-merconis', 'einvoicingPaidInvoiceNote']];
         yield 'missing seller account' => [['MSC', 'ls_contao-merconis', 'einvoicingFailureReasons', 'EINVOICING_MISSING_BT_84']];

@@ -366,8 +366,11 @@ final class EInvoicingDcaHook
             'sql' => "text NULL",
         ];
 
-        // Core-Feld: nur die Beschreibung setzen; die Beschriftung bleibt die der Core-Sprachdatei.
+        // Core-Feld: Beschriftung und Beschreibung aus den E-Rechnungs-Sprachdateien setzen;
+        // die Core-Sprachdatei bleibt unverändert.
         if (isset($GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['additionalInfo'])) {
+            $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['additionalInfo']['label'][0] =
+                $GLOBALS['TL_LANG'][self::PAYMENT_METHODS_TABLE][self::TRANSLATION_SCOPE]['additionalInfoLabel'];
             $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['additionalInfo']['label'][1] =
                 $GLOBALS['TL_LANG'][self::PAYMENT_METHODS_TABLE][self::TRANSLATION_SCOPE]['additionalInfoExplanation'];
         }

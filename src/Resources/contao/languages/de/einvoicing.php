@@ -57,7 +57,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       ],
       'ls_shop_einvoicingSellerIdentifier' => [
         0 => 'Lieferantennummer',
-        1 => 'Bitte tragen Sie hier optional die Kennung ein, unter der Ihr Unternehmen beim Käufer geführt wird (BT-29). Der Wert gilt für alle Rechnungen; leer bedeutet: keine Lieferantennummer in der E-Rechnung.',
+        1 => 'Bitte tragen Sie hier optional eine Lieferantennummer ein, die auf jeder E-Rechnung und auf der Standard-PDF-Rechnung als Kennung Ihres Unternehmens erscheint (BT-29). Das ist nur sinnvoll, wenn Ihre Käufer Ihr Unternehmen alle unter derselben Nummer führen. Eine Nummer je Kunde ist nicht möglich. Leer bedeutet: keine Lieferantennummer.',
       ],
       'ls_shop_einvoicingRemittanceTemplate' => [
         0 => 'Vorlage für den Verwendungszweck',
@@ -230,6 +230,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         0 => 'Zahlungsbedingungen',
         1 => 'Bitte pflegen Sie hier immer die Zahlungsbedingungen dieser Zahlungsart (BT-20). Bei Zahlungsarten, die vor der Rechnungsstellung bezahlt werden, formulieren Sie einen Vorbehalt (z. B. "Der Rechnungsbetrag wird über PayPal beglichen. Ist die Zahlung abgeschlossen, ist keine weitere Zahlung erforderlich.") und belassen das Zahlungsziel bei 0 Tagen.',
       ),
+      'additionalInfoLabel' => 'Zusätzliche Information',
       'additionalInfoExplanation' => 'Erscheint auf der Standard-PDF-Rechnung. Bitte machen Sie hier keine Angaben zu Zahlungsziel, Fälligkeit oder Bankverbindung; diese kommen aus den E-Rechnungsfeldern dieser Zahlungsart und den Verkäuferkonten in den Grundeinstellungen.',
     ),
     'einvoicingPaymentMeansCodeRef' => 

@@ -57,7 +57,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       ],
       'ls_shop_einvoicingSellerIdentifier' => [
         0 => 'Supplier number',
-        1 => 'Please optionally enter the identifier under which your company is known to the buyer (BT-29). The value applies to all invoices; empty means: no supplier number in the e-invoice.',
+        1 => 'Optionally enter a supplier number that appears on every e-invoice and on the standard PDF invoice as your company\'s identifier (BT-29). This only makes sense if all your buyers know your company by the same number. A number per customer is not possible. Empty means: no supplier number.',
       ],
       'ls_shop_einvoicingRemittanceTemplate' => [
         0 => 'Template for the remittance information',
@@ -230,6 +230,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         0 => 'Payment terms note',
         1 => 'Please always maintain the payment terms of this payment method here (BT-20). For payment methods that are paid before the invoice is issued, phrase a reservation (e.g. "The invoice amount is settled via PayPal. Once the payment has been completed, no further payment is required.") and leave the payment terms at 0 days.',
       ),
+      'additionalInfoLabel' => 'Additional information',
       'additionalInfoExplanation' => 'Appears on the standard PDF invoice. Please do not enter any information on payment terms, due date or bank details here; these come from the e-invoicing fields of this payment method and from the seller accounts in the basic settings.',
     ),
     'einvoicingPaymentMeansCodeRef' => 

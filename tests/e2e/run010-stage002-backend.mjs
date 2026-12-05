@@ -246,8 +246,9 @@ try {
   const additionalInfoText = (await additionalInfoWidget.innerText()).replace(/\s+/g, ' ');
   const termsNoteText = (await termsNoteWidget.innerText()).replace(/\s+/g, ' ');
   check(
-    'Erklärungstext an "Zusatzinformation" sichtbar, Core-Beschriftung unverändert',
-    additionalInfoText.includes('Zusätzliche Information (z. B. Zahlungsbedingung)')
+    'Erklärungstext an "Zusatzinformation" sichtbar, Beschriftung ohne Beispiel',
+    additionalInfoText.includes('Zusätzliche Information')
+      && !additionalInfoText.includes('(z. B. Zahlungsbedingung)')
       && additionalInfoText.includes('Bitte machen Sie hier keine Angaben zu Zahlungsziel, Fälligkeit oder Bankverbindung'),
     additionalInfoText
   );

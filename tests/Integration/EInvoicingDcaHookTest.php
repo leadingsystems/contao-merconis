@@ -226,7 +226,7 @@ final class EInvoicingDcaHookTest extends TestCase
         );
     }
 
-    public function testPaymentMethodsDcaSetsExplanationTextsAndKeepsCoreLabelOfAdditionalInfo(): void
+    public function testPaymentMethodsDcaSetsExplanationTextsAndLabelOfAdditionalInfo(): void
     {
         $GLOBALS['TL_LANGUAGE'] = 'de';
         $GLOBALS['TL_LANG']['tl_ls_shop_payment_methods']['additionalInfo'] = ['Zusätzliche Information (z. B. Zahlungsbedingung)'];
@@ -246,7 +246,7 @@ final class EInvoicingDcaHookTest extends TestCase
         $this->hook->onLoadDataContainer('tl_ls_shop_payment_methods');
 
         $additionalInfoLabel = $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['additionalInfo']['label'];
-        self::assertSame('Zusätzliche Information (z. B. Zahlungsbedingung)', $additionalInfoLabel[0]);
+        self::assertSame('Zusätzliche Information', $additionalInfoLabel[0]);
         self::assertSame(
             'Erscheint auf der Standard-PDF-Rechnung. Bitte machen Sie hier keine Angaben zu Zahlungsziel, Fälligkeit oder Bankverbindung; diese kommen aus den E-Rechnungsfeldern dieser Zahlungsart und den Verkäuferkonten in den Grundeinstellungen.',
             $additionalInfoLabel[1]
