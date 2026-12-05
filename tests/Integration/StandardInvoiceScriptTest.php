@@ -7,6 +7,7 @@ require_once __DIR__ . '/../Support/StandardInvoiceScriptTestSupport.php';
 
 use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallbacks;
 use LeadingSystems\MerconisBundle\EInvoicing\Script\InvoiceAttachmentDeclaration;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\PdfTextRecorder;
@@ -20,8 +21,8 @@ use PHPUnit\Framework\TestCase;
  * Inhalt der mitgelieferten Standard-PDF-Rechnung nach
  * `spec/product/11-messaging-system.md`, Abschnitt 6.5: Kontenblock je
  * Payment Means Code, Kundennummer "-" ohne Wert, Lieferantennummer nur mit
- * Wert, Beschriftungen in der Kundensprache und das Verhalten ohne
- * Rechnungsdatensatz.
+ * Wert, Käuferblock aus dem Rechnungsdatensatz, Beschriftungen in der
+ * Kundensprache und das Verhalten ohne Rechnungsdatensatz.
  */
 final class StandardInvoiceScriptTest extends TestCase
 {
@@ -30,6 +31,10 @@ final class StandardInvoiceScriptTest extends TestCase
     private const INVOICE_NUMBER = 'RE-2026-0902';
 
     private const INFO_BLOCK_VALUE_X = 181.0;
+
+    private const BUYER_BLOCK_X = 20.0;
+
+    private const ITEM_LIST_Y = 80.0;
 
     /**
      * Zwei Verkäuferkonten, keine Lieferantennummer, Gastbestellung.
@@ -227,6 +232,123 @@ final class StandardInvoiceScriptTest extends TestCase
         self::assertNotNull($pdf->valueInRowOf('Delivery date', self::INFO_BLOCK_VALUE_X));
     }
 
+    /**
+     * Gespeicherte Kundendaten in der Speicherform des Checkout-Formulars;
+     * der Käuferblock zeigt den eingegebenen Text aus dem Rechnungsdatensatz.
+     */
+    public function testBuyerBlockWithCompanyShowsTheDecodedValuesOfTheInvoiceRecord(): void
+    {
+        $this->setPersonalData([
+            'company' => 'M&amp;M O&#39;Brien &#40;Handel&#41; GmbH',
+            'firstname' => 'Se&#39;an',
+            'lastname' => 'O&#39;Brien',
+            'street' => 'O&#39;Connell-Straße 1',
+            'postal' => '80331',
+            'city' => 'München &#123;&#123;Mitte&#125;&#125;',
+        ]);
+
+        $this->bootScriptContainer();
+        $script = $this->runStandardInvoiceScript(self::INVOICE_NUMBER);
+        self::assertInstanceOf(PdfTextRecorder::class, $script->pdfTexts);
+
+        self::assertSame(
+            [
+                [40.0, "M&M O'Brien (Handel) GmbH"],
+                [44.0, "Se'an O'Brien"],
+                [48.0, "O'Connell-Straße 1"],
+                [56.0, '80331 München {{Mitte}}'],
+            ],
+            $this->buyerBlock($script->pdfTexts)
+        );
+        self::assertSame("M&M O'Brien (Handel) GmbH", $script->usedInvoiceRecord()?->buyer['name']);
+    }
+
+    public function testBuyerBlockWithoutCompanyShowsTheNameWithoutCompanyLine(): void
+    {
+        $this->setPersonalData([
+            'company' => '',
+            'firstname' => 'Se&#39;an',
+            'lastname' => 'O&#39;Brien',
+            'street' => 'O&#39;Connell-Straße 1',
+            'postal' => '80331',
+            'city' => 'München',
+        ]);
+
+        $this->bootScriptContainer();
+        $pdf = $this->runAndGetTexts();
+
+        self::assertSame(
+            [
+                [40.0, "Se'an O'Brien"],
+                [44.0, "O'Connell-Straße 1"],
+                [52.0, '80331 München'],
+            ],
+            $this->buyerBlock($pdf)
+        );
+    }
+
+    public function testBuyerBlockWithCompanyWithoutNameShowsTheCompanyInTheNameLine(): void
+    {
+        $this->setPersonalData([
+            'company' => 'O&#39;Brien GmbH',
+            'firstname' => '',
+            'lastname' => '',
+            'street' => 'Hauptstraße 1',
+            'postal' => '80331',
+            'city' => 'München',
+        ]);
+
+        $this->bootScriptContainer();
+        $pdf = $this->runAndGetTexts();
+
+        self::assertSame(
+            [
+                [40.0, "O'Brien GmbH"],
+                [44.0, 'Hauptstraße 1'],
+                [52.0, '80331 München'],
+            ],
+            $this->buyerBlock($pdf)
+        );
+    }
+
+    /**
+     * Mit einer Mapping-Datei zeigt die PDF dieselben gemappten Werte wie die
+     * E-Rechnung (`spec/product/27-e-invoicing.md`, Abschnitt 3.4).
+     */
+    public function testBuyerBlockAndCustomerNumberShowTheMappedValuesOfTheMappingFile(): void
+    {
+        $this->setPersonalData([
+            'company' => '',
+            'firstname' => 'Se&#39;an',
+            'lastname' => 'O&#39;Brien',
+            'street' => 'Nicht verwendet',
+            'strasse' => 'O&#39;Connell-Straße',
+            'hausnummer' => '1a',
+            'postal' => '80331',
+            'city' => 'München',
+            'kundennummer' => 'K&amp;M-&#40;1001&#41;',
+        ]);
+        $mappingFilePath = $this->projectDir . '/' . EInvoicingFieldMappingResolver::MAPPING_FILE_PATH;
+        mkdir(dirname($mappingFilePath), 0775, true);
+        file_put_contents(
+            $mappingFilePath,
+            "<?php\n\nreturn [\n    'street' => ['strasse', 'hausnummer'],\n    'customerNumber' => 'kundennummer',\n];\n"
+        );
+
+        $this->bootScriptContainer();
+        $pdf = $this->runAndGetTexts();
+
+        self::assertSame(
+            [
+                [40.0, "Se'an O'Brien"],
+                [44.0, "O'Connell-Straße 1a"],
+                [52.0, '80331 München'],
+            ],
+            $this->buyerBlock($pdf)
+        );
+        self::assertSame('K&M-(1001)', $pdf->valueInRowOf('Kunden-Nr.', self::INFO_BLOCK_VALUE_X));
+    }
+
     public function testWithoutInvoiceRecordNoInvoiceIsCreatedAndTheReasonIsLogged(): void
     {
         EInvoicingConfigStub::$values['ls_shop_einvoicingSellerName'] = '';
@@ -257,6 +379,36 @@ final class StandardInvoiceScriptTest extends TestCase
         EInvoicingConfigStub::$values[EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD] = '2';
         EInvoicingConfigStub::$values[EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD] = serialize(['payed']);
         $this->orderData['status02'] = 'payed';
+    }
+
+    /**
+     * @param array<string, string> $personalData
+     */
+    private function setPersonalData(array $personalData): void
+    {
+        $this->orderData['customerData']['personalData'] = [
+            ...$this->orderData['customerData']['personalData'],
+            ...$personalData,
+        ];
+    }
+
+    /**
+     * Texte des Käuferblocks (linker Rand, oberhalb der Positionsliste) mit
+     * ihrer y-Position.
+     *
+     * @return list<array{float, string}>
+     */
+    private function buyerBlock(PdfTextRecorder $pdf): array
+    {
+        $buyerBlock = [];
+
+        foreach ($pdf->recordedTexts as $recordedText) {
+            if (abs($recordedText['x'] - self::BUYER_BLOCK_X) < 0.01 && $recordedText['y'] < self::ITEM_LIST_Y) {
+                $buyerBlock[] = [$recordedText['y'], $recordedText['text']];
+            }
+        }
+
+        return $buyerBlock;
     }
 
     private function runAndGetTexts(): PdfTextRecorder

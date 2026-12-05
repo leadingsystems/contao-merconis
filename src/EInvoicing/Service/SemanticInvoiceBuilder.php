@@ -374,8 +374,13 @@ final class SemanticInvoiceBuilder
             $meansCode = EInvoicingCodeLists::DEFAULT_PAYMENT_MEANS_CODE;
         }
 
+        /*
+         * Die Mandatsreferenz stammt aus einem Textfeld des Mitglieds ohne
+         * `decodeEntities`; Snapshot und Rückgriff auf das Mitglied liefern sie
+         * in der Speicherform von Contao (z. B. `&#40;`, `&#39;`).
+         */
         $mandateReference = $this->optionalString(
-            $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] ?? null
+            $this->decodedStoredText($orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] ?? null)
         );
         $creditorId = $this->optionalString(
             $this->decodedShopSetting($shopSettings, EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD)
@@ -957,8 +962,11 @@ final class SemanticInvoiceBuilder
      */
     private function decodedShopSetting(array $shopSettings, string $key): mixed
     {
-        $storedValue = $shopSettings[$key] ?? null;
+        return $this->decodedStoredText($shopSettings[$key] ?? null);
+    }
 
+    private function decodedStoredText(mixed $storedValue): mixed
+    {
         return is_string($storedValue) ? StringUtil::decodeEntities($storedValue) : $storedValue;
     }
 

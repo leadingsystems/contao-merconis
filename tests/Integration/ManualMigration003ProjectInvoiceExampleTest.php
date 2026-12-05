@@ -130,6 +130,9 @@ final class ManualMigration003ProjectInvoiceExampleTest extends TestCase
 
         self::assertSame(
             [
+                'LS-Vorname LS-Nachname',
+                'LS-Strasse 123',
+                '12345 LS-Stadt',
                 'Nummer: ' . self::INVOICE_NUMBER,
                 'Datum: 03.12.2026',
                 'Leistungsdatum: 03.12.2026',
@@ -142,6 +145,18 @@ final class ManualMigration003ProjectInvoiceExampleTest extends TestCase
                 'Verwendungszweck: ' . self::INVOICE_NUMBER,
             ],
             $this->printedTexts($invoiceRecord)
+        );
+    }
+
+    public function testTheExamplePrintsCompanyAndContactNameOfTheBuyerAsEnteredText(): void
+    {
+        $this->orderData['customerData']['personalData']['company'] = 'M&amp;M O&#39;Brien &#40;Handel&#41; GmbH';
+        $this->bootScriptContainer();
+        $invoiceRecord = $this->invoiceRecordService->getInvoiceRecord($this->orderData, self::INVOICE_NUMBER);
+
+        self::assertSame(
+            ["M&M O'Brien (Handel) GmbH", 'LS-Vorname LS-Nachname', 'LS-Strasse 123', '12345 LS-Stadt'],
+            array_slice($this->printedTexts($invoiceRecord), 0, 4)
         );
     }
 

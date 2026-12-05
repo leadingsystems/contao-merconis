@@ -18,7 +18,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * CII-Pfade von BT-10, BT-46, BT-51, BG-9 (BT-56, BT-57) und der zweiten
  * Adresszeile der Lieferanschrift (BT-76) nach dem technischen Anhang
- * EN16931 des ZUGFeRD-2.5.2-Pakets.
+ * EN16931 des ZUGFeRD-2.5.2-Pakets. Käuferdaten und Lieferadresse enthalten
+ * den eingegebenen Text, nicht die Speicherform von Contao.
  */
 final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
 {
@@ -73,6 +74,60 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
         );
     }
 
+    /**
+     * Speicherform des Checkout-Formulars (`Input::post()` ohne
+     * `decodeEntities`, im Frontend auch `{` und `}`) und `&amp;` aus
+     * Altdaten.
+     */
+    public function testWritesStoredEntitiesOfTheBuyerDataDecoded(): void
+    {
+        $xpath = $this->generateXpath(
+            [
+                'company' => 'M&amp;M O&#39;Brien &#40;Handel&#41; GmbH',
+                'firstname' => 'Se&#39;an',
+                'lastname' => 'O&#39;Brien',
+                'street' => 'O&#39;Connell-Straße 1 &#40;Hof&#41;',
+                'phone' => '+49 &#40;0&#41; 89 123456',
+                'kommission' => 'KOM &#40;4711&#41; &amp; O&#39;Brien &#123;&#123;date&#125;&#125;',
+                'kundennummer' => 'K&amp;M-&#40;1001&#41;',
+            ],
+            '0',
+            ['buyerReference' => 'kommission', 'customerNumber' => 'kundennummer']
+        );
+
+        self::assertSame("KOM (4711) & O'Brien {{date}}", $xpath->evaluate('string(' . self::AGREEMENT . '/ram:BuyerReference)'));
+        self::assertSame('K&M-(1001)', $xpath->evaluate('string(' . self::BUYER . '/ram:ID)'));
+        self::assertSame("M&M O'Brien (Handel) GmbH", $xpath->evaluate('string(' . self::BUYER . '/ram:Name)'));
+        self::assertSame("O'Connell-Straße 1 (Hof)", $xpath->evaluate('string(' . self::BUYER . '/ram:PostalTradeAddress/ram:LineOne)'));
+        self::assertSame("Se'an O'Brien", $xpath->evaluate('string(' . self::BUYER . '/ram:DefinedTradeContact/ram:PersonName)'));
+        self::assertSame(
+            '+49 (0) 89 123456',
+            $xpath->evaluate('string(' . self::BUYER . '/ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber)')
+        );
+        self::assertSame("M&M O'Brien (Handel) GmbH", $xpath->evaluate('string(' . self::SHIP_TO . '/ram:Name)'));
+        self::assertSame("O'Connell-Straße 1 (Hof)", $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:LineOne)'));
+    }
+
+    public function testWritesStoredEntitiesOfTheDeviantShippingAddressDecoded(): void
+    {
+        $xpath = $this->generateXpath(
+            [
+                'company_alternative' => 'B&amp;B &#40;Lager&#41;',
+                'street_alternative' => 'Am O&#39;Hara-Platz 2',
+                'postal_alternative' => '10115',
+                'city_alternative' => 'Berlin &#123;&#123;Mitte&#125;&#125;',
+            ],
+            '0',
+            null,
+            ['useDeviantShippingAddress' => '1', 'country_alternative' => 'de']
+        );
+
+        self::assertSame('B&B (Lager)', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:Name)'));
+        self::assertSame("Am O'Hara-Platz 2", $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:LineOne)'));
+        self::assertSame('10115', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:PostcodeCode)'));
+        self::assertSame('Berlin {{Mitte}}', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:CityName)'));
+    }
+
     public function testOmitsTheNewElementsWithoutValues(): void
     {
         $xpath = $this->generateXpath([], '0', null);
@@ -87,13 +142,22 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
     /**
      * @param array<string, string>     $personalDataOverrides
      * @param array<string, mixed>|null $mappingFileContent
+     * @param array<string, string>     $originalOptionValueOverrides
      */
-    private function generateXpath(array $personalDataOverrides, string $customerNumber, ?array $mappingFileContent): DOMXPath
-    {
+    private function generateXpath(
+        array $personalDataOverrides,
+        string $customerNumber,
+        ?array $mappingFileContent,
+        array $originalOptionValueOverrides = [],
+    ): DOMXPath {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
 
         foreach ($personalDataOverrides as $formField => $value) {
             $orderData['customerData']['personalData'][$formField] = $value;
+        }
+
+        foreach ($originalOptionValueOverrides as $formField => $value) {
+            $orderData['customerData']['personalData_originalOptionValues'][$formField] = $value;
         }
 
         $orderData['customerNr'] = $customerNumber;

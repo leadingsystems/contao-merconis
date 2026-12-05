@@ -20,10 +20,10 @@ use TCPDF;
  * # that it can be attached to the email object.                           #
  * #                                                                        #
  * # The class declares itself as an invoice attachment. Invoice number,    #
- * # invoice date, delivery date, customer and supplier number, payment     #
- * # terms, seller accounts and payment reference are taken from the        #
- * # invoice record of the e-invoicing layer so that they match the         #
- * # e-invoice of the same message.                                         #
+ * # invoice date, delivery date, customer and supplier number, buyer       #
+ * # address, payment terms, seller accounts and payment reference are      #
+ * # taken from the invoice record of the e-invoicing layer so that they    #
+ * # match the e-invoice of the same message.                               #
  * #                                                                        #
  * ##########################################################################
  */
@@ -531,20 +531,26 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
          */
 
         /*
-         * Modify this code in order to display the customer information you need
+         * Modify this code in order to display the customer information you need.
+         * The buyer address comes from the invoice record. "contactName" is only set if both
+         * a company and a name are given; then "name" is the company and "contactName" the
+         * first and last name. Otherwise "contactName" is null and "name" is the first and
+         * last name, or the company if no name is given. The values are plain text, so
+         * they have to be escaped before they are used in HTML output (e.g. writeHTML()).
          */
+        $buyer = $this->invoiceRecord->buyer;
         $addressOffsetY = 0;
-        if (isset($this->arrOrder['customerData']['personalData']['company']) && $this->arrOrder['customerData']['personalData']['company']) {
+        if ($buyer['contactName'] !== null) {
             $addressOffsetY = 4;
             $this->pdf->SetXY($this->leftIndention, 40, true);
-            $this->pdf->Cell(0, 0, html_entity_decode($this->arrOrder['customerData']['personalData']['company'], ENT_COMPAT, 'UTF-8'));
+            $this->pdf->Cell(0, 0, $buyer['name']);
         }
         $this->pdf->SetXY($this->leftIndention, 40 + $addressOffsetY, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($this->arrOrder['customerData']['personalData']['firstname'].' '.$this->arrOrder['customerData']['personalData']['lastname'], ENT_COMPAT, 'UTF-8'));
+        $this->pdf->Cell(0, 0, $buyer['contactName'] ?? $buyer['name']);
         $this->pdf->SetXY($this->leftIndention, 44 + $addressOffsetY, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($this->arrOrder['customerData']['personalData']['street'], ENT_COMPAT, 'UTF-8'));
+        $this->pdf->Cell(0, 0, $buyer['street']);
         $this->pdf->SetXY($this->leftIndention, 52 + $addressOffsetY, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($this->arrOrder['customerData']['personalData']['postal'].' '.$this->arrOrder['customerData']['personalData']['city'], ENT_COMPAT, 'UTF-8'));
+        $this->pdf->Cell(0, 0, $buyer['postalCode'].' '.$buyer['city']);
 
         $this->pdf->SetFont('helvetica', 'B', 14);
         $this->pdf->SetXY($this->infoBlockLeftPosition, 38, true);

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\EInvoicing\Model;
 
+use Contao\StringUtil;
+
 /**
  * Wirksames Feldmapping der Käuferdaten (`spec/product/27-e-invoicing.md`,
  * Abschnitt 6.10): ordnet jedem Mapping-Schlüssel die Formularfelder aus
@@ -131,6 +133,11 @@ final class EInvoicingFieldMapping
      * angegebenen Reihenfolge mit Leerzeichen verbunden, leere und in der
      * Bestellung fehlende Felder übersprungen.
      *
+     * Das Checkout-Formular speichert die Eingaben mit HTML-Entities (z. B.
+     * `&#40;`, `&#39;`, `&#123;`, `&amp;`). Jedes Formularfeld wird vor dem
+     * Trimmen dekodiert; der Wert ist der eingegebene Text, ein danach leeres
+     * Feld wird übersprungen.
+     *
      * @param array<string, mixed> $personalData `customerData.personalData` der Bestellung
      */
     public function resolveValue(array $personalData, string $key): ?string
@@ -150,7 +157,7 @@ final class EInvoicingFieldMapping
                 continue;
             }
 
-            $value = trim((string) $value);
+            $value = trim(StringUtil::decodeEntities((string) $value));
 
             if ($value !== '') {
                 $values[] = $value;

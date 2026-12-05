@@ -24,8 +24,8 @@ use PHPUnit\Framework\TestCase;
  * CII-Ausgabe der Zahlungsangaben (Spec 27, Abschnitte 3.3, 6.1, 6.11, 6.12,
  * 9.3): ein BG-16 je Verkäuferkonto bei den Codes 30, 42 und 58, kein Konto
  * bei allen übrigen Codes, BT-29 ohne Kennungsschema, BT-83 einmal je
- * Dokument, BT-113/BT-114/BT-115 offen und bezahlt. BT-20, BT-85 und BT-27
- * enthalten den eingegebenen Text, nicht die Speicherform von Contao.
+ * Dokument, BT-113/BT-114/BT-115 offen und bezahlt. BT-20, BT-85, BT-27 und
+ * BT-89 enthalten den eingegebenen Text, nicht die Speicherform von Contao.
  */
 final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
 {
@@ -192,6 +192,21 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
             $this->xpathStrings($xpath, self::PAYMENT_MEANS_PATH . '/ram:PayeePartyCreditorFinancialAccount/ram:AccountName')
         );
         self::assertSame(["M&M O'Brien (Handel) GmbH"], $this->xpathStrings($xpath, '//ram:SellerTradeParty/ram:Name'));
+    }
+
+    public function testWritesTheStoredEntitiesOfTheMandateReferenceDecoded(): void
+    {
+        $fixtureInput = $this->withPaymentMeansCode(EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001'), '59');
+        $fixtureInput[0][EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = 'MANDAT &#40;2026&#41; O&#39;Brien &amp; Co';
+        $fixtureInput[0][EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] = 'DE44500105175407324931';
+        $fixtureInput[1][EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD] = 'DE98ZZZ09999999999';
+
+        $xpath = $this->generateXpath($fixtureInput);
+
+        self::assertSame(
+            "MANDAT (2026) O'Brien & Co",
+            $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:DirectDebitMandateID)')
+        );
     }
 
     public function testOpenInvoiceHasNoPrepaidAmountAndKeepsTheDueDate(): void

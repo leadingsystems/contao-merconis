@@ -278,6 +278,37 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
             'K 1001',
         ];
         yield 'not transferred' => [['kundennummer' => 'K-1001'], ['customerNumber' => null], null];
+        yield 'mapped field with stored entities' => [
+            ['kundennummer' => 'K&amp;M-&#40;1001&#41; O&#39;B &#123;&#123;x&#125;&#125;'],
+            ['customerNumber' => 'kundennummer'],
+            "K&M-(1001) O'B {{x}}",
+        ];
+        yield 'mapped field empty after decoding' => [['kundennummer' => '&#32;&#9;'], ['customerNumber' => 'kundennummer'], null];
+        yield 'composite mapped fields with stored entities' => [
+            ['praefix' => '&#40;K&#41;', 'leer' => '&#32;', 'kundennummer' => '1001'],
+            ['customerNumber' => ['praefix', 'leer', 'kundennummer']],
+            '(K) 1001',
+        ];
+    }
+
+    /**
+     * Die gemappte Kundennummer erscheint im Verwendungszweck (BT-83) als
+     * eingegebener Text.
+     */
+    public function testRemittanceInformationContainsTheDecodedMappedCustomerNumber(): void
+    {
+        $paymentAndHeaderData = $this->createPaymentAndHeaderDataResolver()->resolveWithRecords(
+            ['customerNr' => '4711', 'customerData' => ['personalData' => ['kundennummer' => 'K&amp;M-&#40;1001&#41;']]],
+            new DateTimeImmutable(self::INVOICE_DATE),
+            'de',
+            [],
+            EInvoicingFieldMappingResolver::fromMappingContent(['customerNumber' => 'kundennummer']),
+            [EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD => '{customerNumber} {invoiceNumber}'],
+            self::INVOICE_NUMBER
+        );
+
+        self::assertSame('K&M-(1001)', $paymentAndHeaderData->customerNumber);
+        self::assertSame('K&M-(1001) RE-2026-0815', $paymentAndHeaderData->remittanceInformation);
     }
 
     #[DataProvider('deliveryDateOverrideProvider')]

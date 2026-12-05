@@ -1,6 +1,7 @@
 # Manuelle Migration 003: Rechnungsnachrichten und Zahlungsdaten der E-Rechnung
 
 **Erstellt:** 2026-12-03
+**Aktualisiert:** 2026-12-05 (Käuferanschrift und Textwerte des Rechnungsdatensatzes)
 
 ## Kontext
 
@@ -25,6 +26,12 @@ und auf der Standard-PDF-Rechnung. Im Einzelnen:
   gemeinsam hinaus oder keiner. Bei einem Fehler wird die Nachricht zurückgehalten oder,
   bei Bestellbestätigung und Bestellbenachrichtigung, ohne Rechnungsanhänge versendet
   (Abschnitte 3.8 und 3.9).
+- **Käuferanschrift und Textwerte:** Die Standard-PDF-Rechnung übernimmt die
+  Käuferanschrift aus dem Rechnungsdatensatz, bei einer Mapping-Datei der Käuferdaten
+  also dieselben Werte wie die E-Rechnung (Abschnitt 3.4). Die Textwerte des
+  Datensatzes, z. B. Käuferdaten, Zahlungsbedingungen und Verkäuferstammdaten, sind
+  der eingegebene Text statt der Speicherform von Contao. Gibt ein Script sie als HTML
+  aus, muss es sie selbst maskieren (Schritt 4).
 - **Zustellfehler:** Meldet der Versandaufruf einen Fehler, gilt das Modell nicht als
   versendet (`spec/product/11-messaging-system.md`, Abschnitt 5.3). Wird bei einer
   Rechnungsnachricht kein Modell zugestellt, lautet der Fehlergrund
@@ -105,11 +112,24 @@ Datenbank-Update.
      Die Klasse implementiert `InvoiceAttachmentInterface`. `parse()` ruft den
      Datensatz über `InvoiceRecordService::getInvoiceRecord()` mit dem Bestell-Array
      und der Rechnungsnummer aus dem Konstruktor ab. Alle Angaben, die auch die
-     E-Rechnung enthält, kommen aus diesem Datensatz: Rechnungsnummer, Rechnungsdatum,
-     Leistungsdatum, Kundennummer, Lieferantennummer, Zahlungsbedingungen,
-     Fälligkeitsdatum, bezahlter Betrag, Zahlbetrag, Konten und Verwendungszweck. Die
-     Standard-PDF-Rechnung des Pakets bietet zusätzlich die überschreibbare Methode
-     `createPdf()` für eine eigene TCPDF-Instanz.
+     E-Rechnung enthält, kommen aus diesem Datensatz: Käuferanschrift, Rechnungsnummer,
+     Rechnungsdatum, Leistungsdatum, Kundennummer, Lieferantennummer,
+     Zahlungsbedingungen, Fälligkeitsdatum, bezahlter Betrag, Zahlbetrag, Konten und
+     Verwendungszweck. Die Standard-PDF-Rechnung des Pakets bietet zusätzlich die
+     überschreibbare Methode `createPdf()` für eine eigene TCPDF-Instanz.
+   - **Käuferanschrift:** Die Standard-PDF-Rechnung druckt Firma (falls vorhanden),
+     Vor- und Nachname, Straße, PLZ und Ort aus dem Datensatz (`buyer`), nicht mehr
+     aus den Kundendaten der Bestellung. Ist eine Firma erfasst, enthält `name` die
+     Firma, sonst Vor- und Nachname. `contactName` enthält Vor- und Nachname nur, wenn
+     Firma und Name erfasst sind; sonst ist es `null`, auch bei einer Firma ohne Namen.
+     Mit einer Mapping-Datei der Käuferdaten zeigt die PDF
+     damit dieselben gemappten Werte wie die E-Rechnung (z. B. Straße und Hausnummer
+     aus zwei Feldern). Angepasste Kopien und eigene Scripts übernehmen die
+     Käuferanschrift ebenso aus dem Datensatz.
+   - **Form der Textwerte:** Die Texte des Datensatzes sind der eingegebene Text, nicht
+     die Speicherform von Contao (z. B. `O'Brien` statt `O&#39;Brien`). Ein Script gibt
+     sie mit `Cell()` oder `MultiCell()` unverändert aus; für eine HTML-Ausgabe (z. B.
+     `writeHTML()`) muss es sie selbst maskieren, etwa mit `htmlspecialchars()`.
 
    Quelle der umgestellten Standard-PDF-Rechnung:
 
@@ -238,6 +258,7 @@ class dynamicAttachment_projectInvoice_01 extends Controller implements InvoiceA
         $dateFormat = $GLOBALS['TL_CONFIG']['dateFormat'];
 
         $lines = [
+            ...$this->getBuyerAddressLines($invoiceRecord->buyer),
             $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText077'] . ': ' . $invoiceRecord->invoiceNumber,
             $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText078'] . ': ' . $invoiceRecord->invoiceDate->format($dateFormat),
             $this->label('deliveryDate') . ': ' . $invoiceRecord->deliveryDate->format($dateFormat),
@@ -277,6 +298,24 @@ class dynamicAttachment_projectInvoice_01 extends Controller implements InvoiceA
 
             $lines[] = $this->label('remittanceInformation') . ': ' . $payment['remittanceInformation'];
         }
+
+        return $lines;
+    }
+
+    /*
+     * Käuferanschrift wie in der E-Rechnung: Mit Firma ist `name` die Firma, sonst
+     * Vor- und Nachname. `contactName` ist nur bei Firma und Name gesetzt.
+     */
+    private function getBuyerAddressLines(array $buyer)
+    {
+        $lines = [$buyer['name']];
+
+        if ($buyer['contactName'] !== null) {
+            $lines[] = $buyer['contactName'];
+        }
+
+        $lines[] = $buyer['street'];
+        $lines[] = $buyer['postalCode'] . ' ' . $buyer['city'];
 
         return $lines;
     }
@@ -373,8 +412,9 @@ Prüfschritte:
    Die Schaltfläche zeigt keinen Fehlerzustand. Die Nachricht enthält
    `invoice_<Rechnungsnummer>.pdf` (Standard-PDF-Rechnung) und
    `invoice-<Rechnungsnummer>-zugferd.pdf`, mit `einvoicingOutputFormat` = `xml`
-   stattdessen `invoice-<Rechnungsnummer>.xml`. Rechnungsnummer, Rechnungsdatum,
-   Fälligkeitsdatum, Konten und Verwendungszweck stimmen in beiden Anhängen überein.
+   stattdessen `invoice-<Rechnungsnummer>.xml`. Käuferanschrift, Rechnungsnummer,
+   Rechnungsdatum, Fälligkeitsdatum, Konten und Verwendungszweck stimmen in beiden
+   Anhängen überein.
    An die Shop-E-Mail-Adresse geht keine Benachrichtigung. Optional das XML mit einem
    Validator für EN 16931 (z. B. dem KoSIT-Validator) prüfen.
 2. **Console mit `--format=xml`:** Für eine zweite Testbestellung, zu der noch keine

@@ -11,6 +11,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallba
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
@@ -161,6 +162,143 @@ final class SemanticInvoiceBuilderTest extends TestCase
 
         self::assertSame(
             [[EInvoicingErrorCode::MISSING_BT_27, []]],
+            $this->describeFailureReasons($failureReasons)
+        );
+    }
+
+    /**
+     * Speicherform des Checkout-Formulars (`Input::post()` ohne
+     * `decodeEntities`, im Frontend auch `{` und `}`) und `&amp;` aus
+     * Altdaten; Käuferreferenz, Adresszusatz und Kundennummer über eine
+     * Mapping-Datei.
+     */
+    public function testBuildDecodesStoredEntitiesOfTheBuyerData(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData['customerData']['personalData'] = [
+            ...$orderData['customerData']['personalData'],
+            'company' => 'M&amp;M O&#39;Brien &#40;Handel&#41; GmbH',
+            'firstname' => 'Se&#39;an',
+            'lastname' => 'O&#39;Brien',
+            'street' => 'O&#39;Connell-Straße 1 &#40;Hof&#41;',
+            'zusatz' => 'Hinterhaus &#123;&#123;link_url::1&#125;&#125;',
+            'postal' => '&#40;80331&#41;',
+            'city' => 'München &amp; Umland',
+            'email' => 'o&#39;brien@example.com',
+            'phone' => '+49 &#40;0&#41; 89 123456',
+            'kommission' => 'KOM &#40;4711&#41; &amp; O&#39;Brien &#123;&#123;date&#125;&#125;',
+            'kundennummer' => 'K&amp;M-&#40;1001&#41;',
+        ];
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08'),
+            EInvoicingFieldMappingResolver::fromMappingContent([
+                'addressLine2' => 'zusatz',
+                'buyerReference' => 'kommission',
+                'customerNumber' => 'kundennummer',
+            ])
+        );
+
+        self::assertSame("M&M O'Brien (Handel) GmbH", $invoice->buyer['name']);
+        self::assertSame("Se'an O'Brien", $invoice->buyer['contactName']);
+        self::assertSame("O'Connell-Straße 1 (Hof)", $invoice->buyer['street']);
+        self::assertSame('Hinterhaus {{link_url::1}}', $invoice->buyer['addressLine2']);
+        self::assertSame('(80331)', $invoice->buyer['postalCode']);
+        self::assertSame('München & Umland', $invoice->buyer['city']);
+        self::assertSame("o'brien@example.com", $invoice->buyer['email']);
+        self::assertSame('+49 (0) 89 123456', $invoice->buyer['contactPhone']);
+        self::assertSame('K&M-(1001)', $invoice->buyer['identifier']);
+        self::assertSame("KOM (4711) & O'Brien {{date}}", $invoice->buyerReference);
+        self::assertSame("M&M O'Brien (Handel) GmbH", $invoice->shipTo['name']);
+        self::assertSame("O'Connell-Straße 1 (Hof)", $invoice->shipTo['street']);
+        self::assertSame('Hinterhaus {{link_url::1}}', $invoice->shipTo['addressLine2']);
+        self::assertSame('(80331)', $invoice->shipTo['postalCode']);
+        self::assertSame('München & Umland', $invoice->shipTo['city']);
+    }
+
+    public function testBuildDecodesStoredEntitiesOfTheDeviantShippingAddress(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData['customerData']['personalData_originalOptionValues']['useDeviantShippingAddress'] = '1';
+        $orderData['customerData']['personalData_originalOptionValues']['country_alternative'] = 'de';
+        $orderData['customerData']['personalData'] = [
+            ...$orderData['customerData']['personalData'],
+            'useDeviantShippingAddress' => '1',
+            'company_alternative' => 'B&amp;B &#40;Lager&#41;',
+            'street_alternative' => 'Am O&#39;Hara-Platz 2',
+            'postal_alternative' => '&#40;10115&#41;',
+            'city_alternative' => 'Berlin &#123;&#123;Mitte&#125;&#125;',
+        ];
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame('B&B (Lager)', $invoice->shipTo['name']);
+        self::assertSame("Am O'Hara-Platz 2", $invoice->shipTo['street']);
+        self::assertSame('(10115)', $invoice->shipTo['postalCode']);
+        self::assertSame('Berlin {{Mitte}}', $invoice->shipTo['city']);
+        self::assertSame('DE', $invoice->shipTo['countryCode']);
+        self::assertSame('LS-Vorname LS-Nachname', $invoice->buyer['name']);
+    }
+
+    public function testBuildDecodesTheStoredMandateReference(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY] = '59';
+        $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = 'MANDAT &#40;2026&#41; O&#39;Brien &amp; Co';
+        $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] = 'DE44500105175407324931';
+        $shopSettings[EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD] = 'DE98ZZZ09999999999';
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0059',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame("MANDAT (2026) O'Brien & Co", $invoice->payment['mandateReference']);
+    }
+
+    public function testBuildRejectsBuyerNameStreetAndMandateReferenceThatAreEmptyAfterDecoding(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData['customerData']['personalData']['company'] = '&#32;';
+        $orderData['customerData']['personalData']['firstname'] = '&#32;&#9;';
+        $orderData['customerData']['personalData']['lastname'] = '';
+        $orderData['customerData']['personalData']['street'] = '&#32;';
+        $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY] = '59';
+        $orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = '&#32;&#9;&#32;';
+        $orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] = 'DE44500105175407324931';
+        $shopSettings[EInvoicingSnapshotFields::SHOP_SETTINGS_CREDITOR_ID_FIELD] = 'DE98ZZZ09999999999';
+
+        $failureReasons = $this->buildExpectingFailureReasons(
+            [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates],
+            'RE-2026-0059',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame(
+            [
+                [EInvoicingErrorCode::MISSING_BT_44, []],
+                [EInvoicingErrorCode::MISSING_BT_50, []],
+                [EInvoicingErrorCode::MISSING_BT_89, ['paymentMeansCode' => '59']],
+            ],
             $this->describeFailureReasons($failureReasons)
         );
     }
