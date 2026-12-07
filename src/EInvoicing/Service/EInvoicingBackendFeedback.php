@@ -10,7 +10,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchResult;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter;
-use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
  * Dritter Kanal neben Händlerbenachrichtigung und `tl_log`/Console
@@ -31,7 +31,7 @@ final class EInvoicingBackendFeedback
 
     public function __construct(
         private readonly EInvoicingFailureReasonFormatter $failureReasonFormatter,
-        private readonly Security $security,
+        private readonly TokenStorageInterface $tokenStorage,
         private readonly Connection $connection,
     ) {
     }
@@ -118,7 +118,7 @@ final class EInvoicingBackendFeedback
 
     private function resolveBackendUserLanguage(): string
     {
-        $backendUser = $this->security->getUser();
+        $backendUser = $this->tokenStorage->getToken()?->getUser();
 
         if (!$backendUser instanceof BackendUser) {
             return self::LANGUAGE_WITHOUT_BACKEND_USER;

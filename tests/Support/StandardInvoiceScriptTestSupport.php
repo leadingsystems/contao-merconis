@@ -39,9 +39,10 @@ use Merconis\Core\dynamicAttachment_invoice_01;
 use Psr\Clock\ClockInterface;
 use Psr\Log\AbstractLogger;
 use Psr\Log\NullLogger;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use TCPDF;
 
@@ -425,19 +426,23 @@ trait StandardInvoiceScriptTestEnvironment
             $this->dispatchContext,
             EInvoicingFailureTestSupport::createNotificationThrottle($clock)
         );
-        $security = $this->createMock(Security::class);
-        $security
+        $backendUserToken = $this->createMock(TokenInterface::class);
+        $backendUserToken
             ->method('getUser')
             ->willReturnCallback(fn (): ?BackendUser => $this->backendUserLanguage === null
                 ? null
                 : EInvoicingFailureTestSupport::createBackendUser($this->backendUserLanguage));
+        $tokenStorage = $this->createMock(TokenStorageInterface::class);
+        $tokenStorage
+            ->method('getToken')
+            ->willReturnCallback(fn (): ?TokenInterface => $this->backendUserLanguage === null ? null : $backendUserToken);
         $this->invoiceMessageDispatcher = new InvoiceMessageDispatcher(
             $this->orderDocumentGenerator,
             $this->dispatchContext,
             $this->failureReporter,
             $this->messageTypeContext,
             $clock,
-            new EInvoicingBackendFeedback($failureReasonFormatter, $security, $connection)
+            new EInvoicingBackendFeedback($failureReasonFormatter, $tokenStorage, $connection)
         );
 
         $container = new ContainerBuilder();
