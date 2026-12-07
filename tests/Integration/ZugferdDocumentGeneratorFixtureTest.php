@@ -29,6 +29,7 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
         string $fixtureId,
         string $invoiceNumber,
         array $expectedLineItemNames,
+        string $expectedBuyerName = 'LS-Vorname LS-Nachname',
     ): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
@@ -49,10 +50,12 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
 
         self::assertStringContainsString($invoiceNumber, $visibleHtml);
         self::assertStringContainsString('Merconis GmbH', $visibleHtml);
-        self::assertStringContainsString('LS-Vorname LS-Nachname', $visibleHtml);
+        // Der Sichtteil maskiert den eingegebenen Text genau einmal (Spec 27, Abschnitt 3.8).
+        self::assertStringContainsString(htmlspecialchars($expectedBuyerName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $visibleHtml);
+        self::assertStringNotContainsString('&amp;#', $visibleHtml);
 
         foreach ($expectedLineItemNames as $expectedLineItemName) {
-            self::assertStringContainsString($expectedLineItemName, $visibleHtml);
+            self::assertStringContainsString(htmlspecialchars($expectedLineItemName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $visibleHtml);
         }
 
         $generatedDocument = (new ZugferdDocumentGenerator(
@@ -70,7 +73,7 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, list<string>}>
+     * @return iterable<string, array{0: string, 1: string, 2: list<string>, 3?: string}>
      */
     public static function fixtureProvider(): iterable
     {
@@ -120,5 +123,6 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
         ];
         yield 'fixture-019' => ['S7-EINV-003', 'RE-2026-0703', ['S1-EINV-001: Produkt 1: 19%']];
         yield 'fixture-020' => ['S7-EINV-005', 'RE-2026-0705', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-021' => ['S8-EINV-001', 'RE-2026-0801', ['Fitting <DN 50> & Dichtung'], "Müller 'Bad' GmbH (Nord) & Co."];
     }
 }

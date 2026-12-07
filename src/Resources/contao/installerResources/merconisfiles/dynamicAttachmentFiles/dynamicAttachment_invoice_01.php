@@ -449,12 +449,13 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
         }
 
         /*
-         * Payment terms and due date or, for a paid invoice, the fixed text without a due date
+         * Payment terms and due date or, for a paid invoice, the fixed text without a due date.
+         * The texts of the invoice record are plain text and are output without decoding.
          */
         $y += 10;
 
         if ($this->invoiceRecord->payment['termsNote'] !== null) {
-            $this->pdf->MultiCell(201 - $this->leftIndention, 4, html_entity_decode($this->invoiceRecord->payment['termsNote'], ENT_COMPAT, 'UTF-8'), 0, 'L', false, 1, $this->leftIndention, $y, true);
+            $this->pdf->MultiCell(201 - $this->leftIndention, 4, $this->invoiceRecord->payment['termsNote'], 0, 'L', false, 1, $this->leftIndention, $y, true);
             $y = $this->pdf->GetY();
         }
 
@@ -492,7 +493,7 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
                 }
 
                 if ($sellerAccount->accountName !== null) {
-                    $accountDetails[] = $this->invoiceRecordLabels['accountName'].': '.html_entity_decode($sellerAccount->accountName, ENT_COMPAT, 'UTF-8');
+                    $accountDetails[] = $this->invoiceRecordLabels['accountName'].': '.$sellerAccount->accountName;
                 }
 
                 $this->pdf->SetXY($this->leftIndention, $y, true);
@@ -502,7 +503,7 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
             $y += 4;
 
             $this->pdf->SetXY($this->leftIndention, $y, true);
-            $this->pdf->Cell(201 - $this->leftIndention, 4, $this->invoiceRecordLabels['remittanceInformation'].': '.html_entity_decode($this->invoiceRecord->payment['remittanceInformation'], ENT_COMPAT, 'UTF-8'), 0, 0, '', false, '', 1);
+            $this->pdf->Cell(201 - $this->leftIndention, 4, $this->invoiceRecordLabels['remittanceInformation'].': '.$this->invoiceRecord->payment['remittanceInformation'], 0, 0, '', false, '', 1);
         }
 
         /* #################################################
@@ -560,6 +561,7 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
         /*
          * Invoice number, dates, customer number and supplier number come from the invoice record.
          * Without a customer number "-" is shown, without a supplier number the row is omitted.
+         * The values of the invoice record are plain text and are output without decoding.
          */
         $infoBlockY = 44;
         $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText077'], $this->invoiceRecord->invoiceNumber);
@@ -579,10 +581,10 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
         }
 
         $infoBlockY += 4;
-        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText083'], $this->arrOrder['orderNr']);
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText083'], html_entity_decode($this->arrOrder['orderNr'], ENT_COMPAT, 'UTF-8'));
 
         $infoBlockY += 8;
-        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText080'], sprintf($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText081'], $this->numCurrentPage, $this->numPages));
+        $this->addInfoBlockRow($infoBlockY, $GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText080'], html_entity_decode(sprintf($GLOBALS['TL_LANG']['MSC']['ls_shop']['miscText081'], $this->numCurrentPage, $this->numPages), ENT_COMPAT, 'UTF-8'));
 
 
         if (!$skipTableHeadline) {
@@ -639,7 +641,7 @@ class dynamicAttachment_invoice_01 extends Controller implements InvoiceAttachme
         $this->pdf->SetXY($this->infoBlockLeftPosition, $y, true);
         $this->pdf->Cell(19, 0, html_entity_decode($label, ENT_COMPAT, 'UTF-8'), 0, 0, '', false, '', 1);
         $this->pdf->SetXY($this->infoBlockLeftPosition + 20, $y, true);
-        $this->pdf->Cell(0, 0, html_entity_decode($value, ENT_COMPAT, 'UTF-8'));
+        $this->pdf->Cell(0, 0, $value);
     }
 
     private function addTotalsRow($y, $label, $amount, $strBorder) {

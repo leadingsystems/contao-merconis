@@ -334,6 +334,25 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
         self::assertSame([], $this->logEntries);
     }
 
+    /**
+     * Die Mandatsreferenz des Mitglieds stammt aus einem Textfeld ohne
+     * `decodeEntities`; der Rechnungsdatensatz enthält den eingegebenen Text.
+     */
+    public function testStoredEntitiesOfTheMemberMandateReferenceAreDecodedInTheInvoiceRecord(): void
+    {
+        $this->clearSnapshotPair();
+        $this->memberRecord = $this->createMemberRecord('MANDAT &#40;2026&#41; O&#39;Brien &amp; Co', self::MEMBER_DEBTOR_IBAN);
+
+        $semanticInvoice = $this->createDocumentGenerator()->buildSemanticInvoiceForOrderId(
+            (int) $this->orderData['id'],
+            self::INVOICE_NUMBER,
+            new DateTimeImmutable('2026-12-01')
+        );
+
+        self::assertSame("MANDAT (2026) O'Brien & Co", $semanticInvoice->payment['mandateReference']);
+        self::assertSame(self::MEMBER_DEBTOR_IBAN, $semanticInvoice->payment['debtorIban']);
+    }
+
     private function clearSnapshotPair(): void
     {
         $this->orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = '';

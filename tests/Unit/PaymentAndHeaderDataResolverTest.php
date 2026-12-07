@@ -636,6 +636,59 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         yield 'empty placeholder at the end' => ['Rechnung {invoiceNumber} Kunde {customerNumber}', $guest, 'Rechnung RE-2026-0815 Kunde'];
         yield 'text without placeholder' => ['Bestellung Muster', $customer, 'Bestellung Muster'];
         yield 'surrounding whitespace' => ['  {invoiceNumber}  ', $customer, 'RE-2026-0815'];
+        yield 'stored entities of the template' => [
+            'Rg. {invoiceNumber} &#40;Kd. {customerNumber}&#41; &#60;B&amp;W> O&#39;Brien',
+            $customer,
+            "Rg. RE-2026-0815 (Kd. 42) <B&W> O'Brien",
+        ];
+        yield 'stored entities of the template with empty placeholder' => [
+            'Rg. {invoiceNumber} &#40;Kd. {customerNumber}&#41;',
+            $guest,
+            'Rg. RE-2026-0815 (Kd.)',
+        ];
+        yield 'template empty after decoding' => ['&#32;&#9;&#32;', $customer, 'RE-2026-0815'];
+    }
+
+    /**
+     * Speicherform der Vorlage (Feld mit `decodeEntities`: `<` als `&#60;`,
+     * `&amp;` aus Altdaten) und der gemappten Kundennummer aus dem
+     * Checkout-Formular; BT-83 ist der eingegebene Text.
+     */
+    public function testStoredEntitiesOfTheRemittanceTemplateAreDecodedBeforeThePlaceholdersAreInserted(): void
+    {
+        $paymentAndHeaderData = $this->createPaymentAndHeaderDataResolver()->resolveWithRecords(
+            ['customerNr' => '4711', 'customerData' => ['personalData' => ['kundennummer' => 'K&amp;M-&#40;1001&#41;']]],
+            new DateTimeImmutable(self::INVOICE_DATE),
+            'de',
+            [],
+            EInvoicingFieldMappingResolver::fromMappingContent(['customerNumber' => 'kundennummer']),
+            [EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD => 'Rg. {invoiceNumber} &#40;Kd. {customerNumber}&#41; &#60;Shop&amp;Co>'],
+            self::INVOICE_NUMBER
+        );
+
+        self::assertSame('K&M-(1001)', $paymentAndHeaderData->customerNumber);
+        self::assertSame('Rg. RE-2026-0815 (Kd. K&M-(1001)) <Shop&Co>', $paymentAndHeaderData->remittanceInformation);
+    }
+
+    /**
+     * Gegenprobe: Der eingegebene Text der Kundennummer enthält selbst eine
+     * Entity-Folge (Speicherform `K&amp;amp;1`, eingegebener Text `K&amp;1`).
+     * Kundennummer und Rechnungsnummer werden nicht ein zweites Mal dekodiert.
+     */
+    public function testCustomerNumberAndInvoiceNumberAreInsertedWithoutSecondDecoding(): void
+    {
+        $paymentAndHeaderData = $this->createPaymentAndHeaderDataResolver()->resolveWithRecords(
+            ['customerData' => ['personalData' => ['kundennummer' => 'K&amp;amp;1 &amp;#40;A&amp;#41;']]],
+            new DateTimeImmutable(self::INVOICE_DATE),
+            'de',
+            [],
+            EInvoicingFieldMappingResolver::fromMappingContent(['customerNumber' => 'kundennummer']),
+            [EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD => '{customerNumber} &#40;{invoiceNumber}&#41;'],
+            'RE&amp;1'
+        );
+
+        self::assertSame('K&amp;1 &#40;A&#41;', $paymentAndHeaderData->customerNumber);
+        self::assertSame('K&amp;1 &#40;A&#41; (RE&amp;1)', $paymentAndHeaderData->remittanceInformation);
     }
 
     public function testRemittanceInformationIsNullWithoutInvoiceNumber(): void
@@ -667,6 +720,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         yield 'set' => [' 8999 ', '8999'];
         yield 'empty' => ['', null];
         yield 'not set' => [null, null];
+        yield 'stored entities' => [' L-8999 &#40;Nord&#41; &#60;B&amp;W> O&#39;Brien ', "L-8999 (Nord) <B&W> O'Brien"];
+        yield 'empty after decoding' => ['&#32;&#9;&#32;', null];
     }
 
     public function testResolveReadsAccountsSellerIdentifierTemplateAndPaidDefinitionFromTheShopSettings(): void

@@ -39,6 +39,7 @@ const fixtures = [
   { id: 'S7-EINV-003' },
   { id: 'S7-EINV-004' },
   { id: 'S7-EINV-005' },
+  { id: 'S8-EINV-001' },
 ];
 const fixtureFilter = process.argv[2] ?? null;
 
@@ -84,7 +85,7 @@ async function runFixture(browser, fixture) {
     const productLinksByCode = await collectProductLinksOfAllFixtures();
 
     for (const cartItem of expectedCartItems) {
-      const productUrl = productLinksByCode.get(cartItem.product) ?? null;
+      const productUrl = productLinksByCode.get(cartItem.product) ?? await resolveProductUrlFromDatabase(cartItem.product);
 
       if (productUrl === null) {
         throw new Error(`No product URL could be resolved for ${cartItem.product} (${fixture.id}).`);
@@ -237,6 +238,38 @@ async function collectProductLinksOfAllFixtures() {
   }
 
   return productLinksByCode;
+}
+
+// Produkt einer neuen Fixture ohne Snapshot: URL aus dem deutschen Alias und der ersten zugeordneten Seite.
+async function resolveProductUrlFromDatabase(productCode) {
+  if (!/^[A-Za-z0-9_-]+$/.test(productCode ?? '')) {
+    throw new Error(`Invalid product code: ${productCode}`);
+  }
+
+  const { stdout: productOutput } = await execFileAsync(
+    'ddev',
+    ['mysql', '-N', '-e', `SELECT alias_de, pages FROM tl_ls_shop_product WHERE lsShopProductCode = '${productCode}' AND published = '1'`],
+    { cwd: ddevProjectRoot }
+  );
+  const [productAlias = '', serializedPages = ''] = productOutput.trim().split('\t');
+  const pageId = /s:\d+:"(\d+)"/.exec(serializedPages)?.[1] ?? null;
+
+  if (!/^[A-Za-z0-9_-]+$/.test(productAlias) || pageId === null) {
+    return null;
+  }
+
+  const { stdout: pageOutput } = await execFileAsync(
+    'ddev',
+    ['mysql', '-N', '-e', `SELECT alias FROM tl_page WHERE id = ${pageId}`],
+    { cwd: ddevProjectRoot }
+  );
+  const pageAlias = pageOutput.trim();
+
+  if (!/^[A-Za-z0-9_-]+$/.test(pageAlias)) {
+    return null;
+  }
+
+  return `/de/${pageAlias}/product/${productAlias}/`;
 }
 
 // Die Standard-Zahlungsart der Gruppe greift nicht in jedem Fall (z. B. Mitglied mit

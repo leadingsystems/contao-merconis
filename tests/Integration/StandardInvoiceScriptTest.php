@@ -349,6 +349,46 @@ final class StandardInvoiceScriptTest extends TestCase
         self::assertSame('K&M-(1001)', $pdf->valueInRowOf('Kunden-Nr.', self::INFO_BLOCK_VALUE_X));
     }
 
+    /**
+     * Die Texte des Rechnungsdatensatzes sind der eingegebene Text und werden
+     * nicht ein zweites Mal dekodiert (`spec/product/27-e-invoicing.md`,
+     * Abschnitt 3.8). Gegenprobe mit eingegebenem Text, der selbst eine
+     * Entity-Folge enthält (Speicherform `&amp;amp;`, eingegebener Text
+     * `&amp;`).
+     */
+    public function testTextsOfTheInvoiceRecordAreShownWithoutSecondDecoding(): void
+    {
+        foreach (array_keys($this->paymentMethod) as $fieldName) {
+            if (str_starts_with($fieldName, 'einvoicingPaymentTermsNote')) {
+                $this->paymentMethod[$fieldName] = 'Zahlbar &amp;amp; fertig &#60;sofort&#62;';
+            }
+        }
+
+        EInvoicingConfigStub::$values[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] = json_encode([
+            ['DE02120300000000202051', '', 'R&amp;amp;D Treuhand'],
+        ]);
+        EInvoicingConfigStub::$values[EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] = 'L&amp;amp;1';
+        EInvoicingConfigStub::$values[EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD] = '{customerNumber} {invoiceNumber}';
+        $this->setPersonalData(['kundennummer' => 'K&amp;amp;1']);
+        $mappingFilePath = $this->projectDir . '/' . EInvoicingFieldMappingResolver::MAPPING_FILE_PATH;
+        mkdir(dirname($mappingFilePath), 0775, true);
+        file_put_contents($mappingFilePath, "<?php\n\nreturn [\n    'customerNumber' => 'kundennummer',\n];\n");
+
+        $this->bootScriptContainer();
+        $script = $this->runStandardInvoiceScript(self::INVOICE_NUMBER);
+        $pdf = $script->pdfTexts;
+        self::assertInstanceOf(PdfTextRecorder::class, $pdf);
+        $invoiceRecord = $script->usedInvoiceRecord();
+        self::assertNotNull($invoiceRecord);
+
+        self::assertSame('Zahlbar &amp; fertig <sofort>', $invoiceRecord->payment['termsNote']);
+        self::assertContains('Zahlbar &amp; fertig <sofort>', $pdf->texts());
+        self::assertSame(['IBAN: DE02120300000000202051, Kontoinhaber: R&amp;D Treuhand'], $this->textsStartingWith($pdf, 'IBAN: '));
+        self::assertSame(['Verwendungszweck: K&amp;1 ' . self::INVOICE_NUMBER], $this->textsStartingWith($pdf, 'Verwendungszweck: '));
+        self::assertSame('K&amp;1', $pdf->valueInRowOf('Kunden-Nr.', self::INFO_BLOCK_VALUE_X));
+        self::assertSame('L&amp;1', $pdf->valueInRowOf('Lieferanten-Nr.', self::INFO_BLOCK_VALUE_X));
+    }
+
     public function testWithoutInvoiceRecordNoInvoiceIsCreatedAndTheReasonIsLogged(): void
     {
         EInvoicingConfigStub::$values['ls_shop_einvoicingSellerName'] = '';

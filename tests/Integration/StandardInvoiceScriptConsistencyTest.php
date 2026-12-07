@@ -222,6 +222,46 @@ final class StandardInvoiceScriptConsistencyTest extends TestCase
     }
 
     /**
+     * Produkttitel und Artikelnummer in der Speicherform von Contao (Felder
+     * mit `decodeEntities`: `<` als `&#60;`, `&amp;` aus Importen). Die
+     * Standard-PDF liest die Positionsdaten aus der Bestellung und dekodiert
+     * sie selbst; Positionsname und Artikelnummer stimmen mit BT-153 und
+     * BT-155 der E-Rechnung überein.
+     */
+    public function testItemNameAndArticleNumberOfTheStandardInvoiceMatchTheEInvoiceForStoredEntities(): void
+    {
+        $this->loadFixture('S7-EINV-005');
+        $itemKey = array_key_first($this->orderData['items']);
+        $storedTitle = 'Fitting &#60;DN 50> &amp; Dichtung';
+        $storedArticleNumber = 'FIT&#60;50>&amp;D';
+        $this->orderData['items'][$itemKey]['productTitle'] = $storedTitle;
+        $this->orderData['items'][$itemKey]['artNr'] = $storedArticleNumber;
+        $this->orderData['items'][$itemKey]['extendedInfo']['_productTitle'] = $storedTitle;
+        $this->orderData['items'][$itemKey]['extendedInfo']['_productTitle_customerLanguage'] = $storedTitle;
+        $this->orderData['items'][$itemKey]['extendedInfo']['_code'] = $storedArticleNumber;
+        $this->orderData['items'][$itemKey]['extendedInfo']['_hasCode'] = true;
+
+        $this->bootScriptContainer();
+
+        $script = $this->runStandardInvoiceScript(self::INVOICE_NUMBER);
+        $invoiceRecord = $script->usedInvoiceRecord();
+        self::assertNotNull($invoiceRecord);
+        $pdf = $script->pdfTexts;
+        self::assertInstanceOf(PdfTextRecorder::class, $pdf);
+
+        $xpath = $this->createXPath($this->invoiceRecordService->generateXmlDocument($invoiceRecord)->xmlContent);
+        $productPath = '//ram:IncludedSupplyChainTradeLineItem[1]/ram:SpecifiedTradeProduct';
+        $itemName = $this->xmlValue($xpath, $productPath . '/ram:Name');
+        $articleNumber = $this->xmlValue($xpath, $productPath . '/ram:SellerAssignedID');
+
+        self::assertSame('Fitting <DN 50> & Dichtung', $itemName);
+        self::assertSame('FIT<50>&D', $articleNumber);
+        self::assertSame($itemName, $invoiceRecord->lineItems[0]['name']);
+        self::assertSame($articleNumber, $invoiceRecord->lineItems[0]['sellerAssignedId']);
+        self::assertContains($itemName . ' (' . $articleNumber . ')', $pdf->texts());
+    }
+
+    /**
      * Festlegung "bezahlt" über Statusdimension 2 mit dem Wert `payed`;
      * offen heißt: Die Bestellung hat diesen Wert nicht.
      */

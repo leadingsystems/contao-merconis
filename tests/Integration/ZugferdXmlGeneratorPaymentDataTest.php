@@ -13,6 +13,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallba
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
@@ -24,8 +25,9 @@ use PHPUnit\Framework\TestCase;
  * CII-Ausgabe der Zahlungsangaben (Spec 27, Abschnitte 3.3, 6.1, 6.11, 6.12,
  * 9.3): ein BG-16 je Verkäuferkonto bei den Codes 30, 42 und 58, kein Konto
  * bei allen übrigen Codes, BT-29 ohne Kennungsschema, BT-83 einmal je
- * Dokument, BT-113/BT-114/BT-115 offen und bezahlt. BT-20, BT-85, BT-27 und
- * BT-89 enthalten den eingegebenen Text, nicht die Speicherform von Contao.
+ * Dokument, BT-113/BT-114/BT-115 offen und bezahlt. BT-20, BT-85, BT-27,
+ * BT-89, BT-29 und BT-83 enthalten den eingegebenen Text, nicht die
+ * Speicherform von Contao.
  */
 final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
 {
@@ -194,6 +196,33 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
         self::assertSame(["M&M O'Brien (Handel) GmbH"], $this->xpathStrings($xpath, '//ram:SellerTradeParty/ram:Name'));
     }
 
+    /**
+     * Lieferantennummer und Vorlage aus Feldern mit `decodeEntities` (`<` als
+     * `&#60;`) und `&amp;` aus Altdaten; Kundennummer mit `&` aus einer
+     * Mapping-Datei. Der Serialisierer maskiert die Zeichen; nach dem Parsen
+     * ist der Text identisch.
+     */
+    public function testWritesStoredEntitiesOfSellerIdentifierAndRemittanceInformationDecoded(): void
+    {
+        $fixtureInput = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $fixtureInput[0]['customerData']['personalData']['kundennummer'] = 'K&amp;M-1001';
+        $fixtureInput[1][EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] = 'L-8999 &#40;Nord&#41; &#60;B&amp;W> O&#39;Brien';
+        $fixtureInput[1][EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD] = 'Rg. {invoiceNumber} &#40;Kd. {customerNumber}&#41; &#60;B&amp;W>';
+        $fixtureInput[5] = EInvoicingFieldMappingResolver::fromMappingContent(['customerNumber' => 'kundennummer']);
+
+        $xmlContent = $this->generateXmlContent($fixtureInput);
+        $xpath = $this->createXpath($xmlContent);
+
+        self::assertSame(["L-8999 (Nord) <B&W> O'Brien"], $this->xpathStrings($xpath, '//ram:SellerTradeParty/ram:ID'));
+        self::assertSame(['K&M-1001'], $this->xpathStrings($xpath, '//ram:BuyerTradeParty/ram:ID'));
+        self::assertSame(
+            ['Rg. ' . self::INVOICE_NUMBER . ' (Kd. K&M-1001) <B&W>'],
+            $this->xpathStrings($xpath, '//ram:ApplicableHeaderTradeSettlement/ram:PaymentReference')
+        );
+        self::assertStringContainsString('&lt;B&amp;W&gt;', $xmlContent);
+        self::assertStringNotContainsString('&amp;#', $xmlContent);
+    }
+
     public function testWritesTheStoredEntitiesOfTheMandateReferenceDecoded(): void
     {
         $fixtureInput = $this->withPaymentMeansCode(EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001'), '59');
@@ -287,6 +316,14 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
      */
     private function generateXpath(array $fixtureInput): DOMXPath
     {
+        return $this->createXpath($this->generateXmlContent($fixtureInput));
+    }
+
+    /**
+     * @param array<int, mixed> $fixtureInput
+     */
+    private function generateXmlContent(array $fixtureInput): string
+    {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = $fixtureInput;
 
         $invoice = $this->createSemanticInvoiceBuilder()->build(
@@ -300,8 +337,13 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
             $fieldMapping
         );
 
+        return (new ZugferdXmlGenerator())->generate($invoice);
+    }
+
+    private function createXpath(string $xmlContent): DOMXPath
+    {
         $document = new DOMDocument();
-        $document->loadXML((new ZugferdXmlGenerator())->generate($invoice));
+        $document->loadXML($xmlContent);
 
         $xpath = new DOMXPath($document);
         $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');

@@ -14,6 +14,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -274,6 +275,157 @@ final class SemanticInvoiceBuilderTest extends TestCase
         );
 
         self::assertSame("MANDAT (2026) O'Brien & Co", $invoice->payment['mandateReference']);
+    }
+
+    /**
+     * Verkäufer-E-Mail aus einem Feld ohne `decodeEntities`; Lieferantennummer
+     * und Vorlage für den Verwendungszweck aus Feldern mit `decodeEntities`
+     * (`<` als `&#60;`) und `&amp;` aus Altdaten; Kundennummer mit `&` aus
+     * einer Mapping-Datei.
+     */
+    public function testBuildDecodesStoredEntitiesOfTheSellerEmailSupplierNumberAndRemittanceTemplate(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData['customerData']['personalData']['kundennummer'] = 'K&amp;M-1001';
+        $shopSettings['ls_shop_ownEmailAddress'] = ' o&#39;brien&amp;co&#40;shop&#41;&#60;1@example.com ';
+        $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] = 'L-8999 &#40;Nord&#41; &#60;B&amp;W>';
+        $shopSettings[EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD] = 'Rg. {invoiceNumber} &#40;Kd. {customerNumber}&#41; &#60;B&amp;W>';
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08'),
+            EInvoicingFieldMappingResolver::fromMappingContent(['customerNumber' => 'kundennummer'])
+        );
+
+        self::assertSame("o'brien&co(shop)<1@example.com", $invoice->seller['email']);
+        self::assertSame('L-8999 (Nord) <B&W>', $invoice->seller['identifier']);
+        self::assertSame('K&M-1001', $invoice->buyer['identifier']);
+        self::assertSame('Rg. RE-2026-0001 (Kd. K&M-1001) <B&W>', $invoice->payment['remittanceInformation']);
+    }
+
+    public function testBuildOmitsTheSupplierNumberThatIsEmptyAfterDecoding(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] = '&#32;&#9;&#32;';
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertNull($invoice->seller['identifier']);
+    }
+
+    /**
+     * Jede Quelle von BT-153 in der Speicherform von Contao (Produkttitel und
+     * Artikelnummer mit `decodeEntities`: `<` als `&#60;`, `&amp;` aus
+     * Importen); vorrangige Quellen fehlen.
+     *
+     * @param list<string> $removedSources
+     */
+    #[DataProvider('itemNameSourceProvider')]
+    public function testBuildDecodesTheItemNameOfEachSourceAndTheArticleNumber(string $source, array $removedSources): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $itemKey = array_key_first($orderData['items']);
+        $orderData['items'][$itemKey] = $this->withItemValues($orderData['items'][$itemKey], [
+            ...array_fill_keys($removedSources, null),
+            $source => ' Fitting &#60;DN 50> &amp; Dichtung ',
+            'artNr' => $source === 'artNr' ? ' Fitting &#60;DN 50> &amp; Dichtung ' : ' FIT&#60;50>&amp;D ',
+        ]);
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame('Fitting <DN 50> & Dichtung', $invoice->lineItems[0]['name']);
+        self::assertSame(
+            $source === 'artNr' ? 'Fitting <DN 50> & Dichtung' : 'FIT<50>&D',
+            $invoice->lineItems[0]['sellerAssignedId']
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function itemNameSourceProvider(): iterable
+    {
+        yield 'product title in the customer language' => ['extendedInfo._productTitle_customerLanguage', []];
+        yield 'product title of the extended info' => ['extendedInfo._productTitle', ['extendedInfo._productTitle_customerLanguage']];
+        yield 'product title of the item' => ['productTitle', ['extendedInfo._productTitle_customerLanguage', 'extendedInfo._productTitle']];
+        yield 'article number' => ['artNr', ['extendedInfo._productTitle_customerLanguage', 'extendedInfo._productTitle', 'productTitle']];
+    }
+
+    /**
+     * Die Auswahl der Quelle arbeitet auf dem dekodierten Wert: Eine Quelle,
+     * die nach dem Dekodieren und Trimmen leer ist, gilt als nicht gesetzt.
+     */
+    public function testBuildSkipsItemNameSourcesThatAreEmptyAfterDecoding(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $itemKey = array_key_first($orderData['items']);
+        $orderData['items'][$itemKey] = $this->withItemValues($orderData['items'][$itemKey], [
+            'extendedInfo._productTitle_customerLanguage' => '&#32;',
+            'extendedInfo._productTitle' => '&#32;&#9;',
+            'productTitle' => '&#32;',
+            'artNr' => 'FIT&#60;50>&amp;D',
+        ]);
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame('FIT<50>&D', $invoice->lineItems[0]['name']);
+        self::assertSame('FIT<50>&D', $invoice->lineItems[0]['sellerAssignedId']);
+    }
+
+    public function testBuildRejectsItemNameThatIsEmptyAfterDecoding(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $itemKey = array_key_first($orderData['items']);
+        $orderData['items'][$itemKey] = $this->withItemValues($orderData['items'][$itemKey], [
+            'extendedInfo._productTitle_customerLanguage' => '&#32;',
+            'extendedInfo._productTitle' => '&#32;&#9;',
+            'productTitle' => '&#32;',
+            'artNr' => '&#32;&#9;&#32;',
+        ]);
+
+        $failureReasons = $this->buildExpectingFailureReasons(
+            [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates],
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertSame(
+            [
+                [EInvoicingErrorCode::MISSING_BT_153, ['lineId' => (string) $itemKey]],
+                [EInvoicingErrorCode::MISSING_BG_25, []],
+                [EInvoicingErrorCode::MISSING_BG_23, []],
+            ],
+            $this->describeFailureReasons($failureReasons)
+        );
     }
 
     public function testBuildRejectsBuyerNameStreetAndMandateReferenceThatAreEmptyAfterDecoding(): void
@@ -833,6 +985,45 @@ final class SemanticInvoiceBuilderTest extends TestCase
         self::assertSame('LS-Stadt', $invoice->buyer['city']);
     }
 
+    /**
+     * Bei aktiver abweichender Lieferadresse ohne deren Ländercode fällt nur
+     * BT-80 zurück, und zwar nach der Priorität des Steuerlands (Spec 27,
+     * Abschnitte 6.7 und 7.1); die übrigen Felder bleiben leer.
+     */
+    public function testBuildFallsBackOnlyForTheShipToCountryFollowingTheTaxCountryPriority(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-002');
+        unset(
+            $orderData['customerData']['personalData_originalOptionValues']['country_alternative'],
+            $orderData['customerData']['personalData']['country_alternative']
+        );
+
+        foreach (['company', 'firstname', 'lastname', 'street', 'postal', 'city'] as $formField) {
+            unset($orderData['customerData']['personalData'][$formField . '_alternative']);
+        }
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0402',
+            new DateTimeImmutable('2026-10-14')
+        );
+
+        self::assertSame(
+            EInvoicingTaxResolver::resolveSnapshotTaxContextFromOrder($orderData, $shopSettings)['taxCountry'],
+            $invoice->shipTo['countryCode']
+        );
+        self::assertSame('FR', $invoice->shipTo['countryCode']);
+        self::assertNull($invoice->shipTo['name']);
+        self::assertNull($invoice->shipTo['street']);
+        self::assertNull($invoice->shipTo['addressLine2']);
+        self::assertNull($invoice->shipTo['postalCode']);
+        self::assertNull($invoice->shipTo['city']);
+    }
+
     public function testBuildWithoutDeviantShippingAddressTakesTheShipToAddressFromTheBillingAddress(): void
     {
         $alternativeAddress = [
@@ -1189,6 +1380,40 @@ final class SemanticInvoiceBuilderTest extends TestCase
             'RE-2026-0402',
             new DateTimeImmutable('2026-10-14')
         );
+    }
+
+    /**
+     * Setzt Werte einer Position; Schlüssel mit Präfix `extendedInfo.` liegen
+     * in `extendedInfo`, `null` entfernt den Wert.
+     *
+     * @param array<string, mixed>  $item
+     * @param array<string, ?string> $values
+     *
+     * @return array<string, mixed>
+     */
+    private function withItemValues(array $item, array $values): array
+    {
+        foreach ($values as $key => $value) {
+            if (str_starts_with($key, 'extendedInfo.')) {
+                $extendedInfoKey = substr($key, strlen('extendedInfo.'));
+
+                if ($value === null) {
+                    unset($item['extendedInfo'][$extendedInfoKey]);
+                } else {
+                    $item['extendedInfo'][$extendedInfoKey] = $value;
+                }
+
+                continue;
+            }
+
+            if ($value === null) {
+                unset($item[$key]);
+            } else {
+                $item[$key] = $value;
+            }
+        }
+
+        return $item;
     }
 
     /**

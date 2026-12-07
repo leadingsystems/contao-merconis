@@ -195,7 +195,7 @@ final class SemanticInvoiceBuilder
             ),
             'electronicAddressScheme' => $electronicAddressScheme ?? '',
             'identifier' => $paymentAndHeaderData->sellerIdentifier,
-            'email' => $this->optionalString($shopSettings['ls_shop_ownEmailAddress'] ?? null),
+            'email' => $this->optionalString($this->decodedShopSetting($shopSettings, 'ls_shop_ownEmailAddress')),
         ];
     }
 
@@ -496,7 +496,8 @@ final class SemanticInvoiceBuilder
                 continue;
             }
 
-            $itemName = $this->resolveItemName($item);
+            $articleNumber = $this->optionalString($this->decodedStoredText($item['artNr'] ?? null));
+            $itemName = $this->resolveItemName($item, $articleNumber);
 
             if ($itemName === null) {
                 $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_153, $lineIdParameter);
@@ -524,7 +525,7 @@ final class SemanticInvoiceBuilder
             $lineItems[] = [
                 'lineId' => (string) $lineId,
                 'name' => $itemName,
-                'sellerAssignedId' => $this->optionalString($item['artNr'] ?? null),
+                'sellerAssignedId' => $articleNumber,
                 'quantity' => $quantity,
                 'unitCode' => $this->resolveUnitCode($item),
                 'unitNetAmount' => $unitNetAmount,
@@ -891,16 +892,21 @@ final class SemanticInvoiceBuilder
     }
 
     /**
+     * BT-153: erste Quelle, die nach dem Dekodieren und Trimmen nicht leer
+     * ist; ersatzweise die bereits dekodierte Artikelnummer. Produkttitel und
+     * Artikelnummer speichert Contao mit `decodeEntities` (`<` als `&#60;`);
+     * `&amp;` kann aus Altdaten oder Importen stammen.
+     *
      * @param array<string, mixed> $item
      */
-    private function resolveItemName(array $item): ?string
+    private function resolveItemName(array $item, ?string $articleNumber): ?string
     {
         $extendedInfo = is_array($item['extendedInfo'] ?? null) ? $item['extendedInfo'] : [];
 
-        return $this->optionalString($extendedInfo['_productTitle_customerLanguage'] ?? null)
-            ?? $this->optionalString($extendedInfo['_productTitle'] ?? null)
-            ?? $this->optionalString($item['productTitle'] ?? null)
-            ?? $this->optionalString($item['artNr'] ?? null);
+        return $this->optionalString($this->decodedStoredText($extendedInfo['_productTitle_customerLanguage'] ?? null))
+            ?? $this->optionalString($this->decodedStoredText($extendedInfo['_productTitle'] ?? null))
+            ?? $this->optionalString($this->decodedStoredText($item['productTitle'] ?? null))
+            ?? $articleNumber;
     }
 
     /**

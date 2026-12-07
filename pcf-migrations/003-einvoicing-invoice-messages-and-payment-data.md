@@ -1,11 +1,12 @@
 # Manuelle Migration 003: Rechnungsnachrichten und Zahlungsdaten der E-Rechnung
 
 **Erstellt:** 2026-12-03
-**Aktualisiert:** 2026-12-05 (Käuferanschrift und Textwerte des Rechnungsdatensatzes)
+**Aktualisiert:** 2026-12-05 (Käuferanschrift, Textwerte des Rechnungsdatensatzes und
+Lieferadresse)
 
 ## Kontext
 
-Diese Merconis-Version erweitert die E-Rechnung (Spezifikationsstand `2026-12-03.1`,
+Diese Merconis-Version erweitert die E-Rechnung (Spezifikationsstand `2026-12-05.1`,
 `spec/product/27-e-invoicing.md`). Zahlungs- und Kopfangaben werden an einer Stelle
 ermittelt und erscheinen gleich in der E-Rechnung, in den Platzhaltern der Nachrichten
 und auf der Standard-PDF-Rechnung. Im Einzelnen:
@@ -32,6 +33,15 @@ und auf der Standard-PDF-Rechnung. Im Einzelnen:
   Datensatzes, z. B. Käuferdaten, Zahlungsbedingungen und Verkäuferstammdaten, sind
   der eingegebene Text statt der Speicherform von Contao. Gibt ein Script sie als HTML
   aus, muss es sie selbst maskieren (Schritt 4).
+- **Lieferadresse:** Bei abweichender Lieferadresse stammen Name, Straße,
+  Adresszusatz, PLZ und Ort der Lieferadresse in der E-Rechnung (BG-13) nur aus den
+  Feldern der Lieferadresse. Der Name ist deren Firma, sonst deren Vor- und Nachname,
+  nie die Firma der Rechnungsadresse. Ein leeres Feld entfällt, ohne auf die
+  Rechnungsadresse zurückzufallen; nur der Ländercode folgt weiter der Priorität des
+  Steuerlands (Abschnitt 6.7). Shops mit einer Mapping-Datei der Käuferdaten und
+  eigenen Feldern der Lieferadresse müssen diese Felder unter den Schlüsseln mit dem
+  Suffix `_alternative` eintragen (z. B. `street_alternative`); sonst enthält die
+  Lieferadresse der E-Rechnung nur das Land (Abschnitt 6.10).
 - **Zustellfehler:** Meldet der Versandaufruf einen Fehler, gilt das Modell nicht als
   versendet (`spec/product/11-messaging-system.md`, Abschnitt 5.3). Wird bei einer
   Rechnungsnachricht kein Modell zugestellt, lautet der Fehlergrund
@@ -130,6 +140,10 @@ Datenbank-Update.
      die Speicherform von Contao (z. B. `O'Brien` statt `O&#39;Brien`). Ein Script gibt
      sie mit `Cell()` oder `MultiCell()` unverändert aus; für eine HTML-Ausgabe (z. B.
      `writeHTML()`) muss es sie selbst maskieren, etwa mit `htmlspecialchars()`.
+     Dekodiert ein angepasstes oder eigenes Script die Werte des Datensatzes noch selbst,
+     z. B. mit `html_entity_decode()`, ist diese Dekodierung zu entfernen; sonst
+     erscheint ein eingegebener Text mit Entity-Folge wie `R&amp;D Treuhand` auf der PDF
+     als `R&D Treuhand` und weicht vom XML ab.
 
    Quelle der umgestellten Standard-PDF-Rechnung:
 

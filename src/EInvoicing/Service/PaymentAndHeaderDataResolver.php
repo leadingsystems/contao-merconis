@@ -188,7 +188,7 @@ final class PaymentAndHeaderDataResolver
                 ? $this->resolveSellerAccounts($shopSettings)
                 : [],
             in_array($paymentMeansCode, self::REQUIRED_SELLER_ACCOUNT_PAYMENT_MEANS_CODES, true),
-            $this->optionalString($shopSettings[EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] ?? null),
+            $this->optionalDecodedString($shopSettings[EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] ?? null),
             $invoiceNumber === null ? null : $this->resolveRemittanceInformation($shopSettings, $invoiceNumber, $customerNumber),
             $isPaid
         );
@@ -352,12 +352,18 @@ final class PaymentAndHeaderDataResolver
      * überzähliger Leerzeichen; ist das Ergebnis leer, gilt die
      * Rechnungsnummer.
      *
+     * Die gespeicherte Vorlage wird vor dem Einsetzen dekodiert; die bereits
+     * dekodierte Kundennummer und die Rechnungsnummer werden unverändert
+     * eingesetzt und nicht ein zweites Mal dekodiert.
+     *
      * @param array<string, mixed> $shopSettings
      */
     private function resolveRemittanceInformation(array $shopSettings, string $invoiceNumber, ?string $customerNumber): string
     {
         $storedTemplate = $shopSettings[EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD] ?? null;
-        $template = is_scalar($storedTemplate) ? (string) $storedTemplate : RemittanceTemplate::DEFAULT_TEMPLATE;
+        $template = is_scalar($storedTemplate)
+            ? StringUtil::decodeEntities((string) $storedTemplate)
+            : RemittanceTemplate::DEFAULT_TEMPLATE;
 
         $remittanceInformation = $this->replaceRemittancePlaceholder(
             $template,

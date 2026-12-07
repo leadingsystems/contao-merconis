@@ -415,6 +415,75 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         }
     }
 
+    /**
+     * Fall #29: Die Bestellung enthält die Textangaben in der Speicherform von
+     * Contao; das XML enthält den eingegebenen Text. Die Lieferadresse ohne
+     * eigene Firma ergibt BT-70 aus Vor- und Nachname der Lieferadresse, nicht
+     * aus der Firma der Rechnungsadresse (Spec 27, Abschnitte 3.8, 6.7 und
+     * 12.951; Impl 0041).
+     */
+    public function testSpecialCharacterFixtureWritesEnteredTextAndShipToAddressWithoutCompany(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S8-EINV-001');
+        $personalData = $orderData['customerData']['personalData'];
+        $orderItem = array_values($orderData['items'])[0];
+
+        self::assertSame(
+            [
+                'Müller &#39;Bad&#39; GmbH &#40;Nord&#41; & Co.',
+                'O&#39;Brien',
+                '+49 &#40;0&#41; 30 123',
+                'O&#39;Neill &#40;Lager&#41;',
+                'Lagerweg 1 &#35;3',
+                '',
+                'Fitting &#60;DN 50> & Dichtung',
+            ],
+            [
+                $personalData['company'],
+                $personalData['lastname'],
+                $personalData['phone'],
+                $personalData['lastname_alternative'],
+                $personalData['street_alternative'],
+                $personalData['company_alternative'],
+                $orderItem['extendedInfo']['_productTitle_customerLanguage'],
+            ]
+        );
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0801',
+            new DateTimeImmutable('2026-12-05'),
+            $fieldMapping
+        );
+
+        $document = new DOMDocument();
+        $document->loadXML((new ZugferdXmlGenerator())->generate($invoice));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $buyerPath = '//ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/';
+        $shipToPath = '//ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/';
+
+        self::assertSame("Müller 'Bad' GmbH (Nord) & Co.", $xpath->evaluate('string(' . $buyerPath . 'ram:Name)'));
+        self::assertSame("Seán O'Brien", $xpath->evaluate('string(' . $buyerPath . 'ram:DefinedTradeContact/ram:PersonName)'));
+        self::assertSame('+49 (0) 30 123', $xpath->evaluate('string(' . $buyerPath . 'ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber)'));
+        self::assertSame('Fitting <DN 50> & Dichtung', $xpath->evaluate('string(//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct/ram:Name)'));
+        self::assertSame('S8-EINV-001-produkt-1', $xpath->evaluate('string(//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct/ram:SellerAssignedID)'));
+
+        self::assertSame("Liam O'Neill (Lager)", $xpath->evaluate('string(' . $shipToPath . 'ram:Name)'));
+        self::assertSame('Lagerweg 1 #3', $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:LineOne)'));
+        self::assertSame(0.0, $xpath->evaluate('count(' . $shipToPath . 'ram:PostalTradeAddress/ram:LineTwo)'));
+        self::assertSame('Hamburg', $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:CityName)'));
+        self::assertSame('20095', $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:PostcodeCode)'));
+        self::assertSame('DE', $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:CountryID)'));
+
+        self::assertDoesNotMatchRegularExpression('/&(amp;)?#\d+;/', EInvoicingFixtureLoader::loadReferenceXml('S8-EINV-001'));
+    }
+
     public function testGeneratesShipToAddressForDeviantShippingAddress(): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-002');
@@ -706,6 +775,7 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         yield 'fixture-018' => ['S7-EINV-002', 'RE-2026-0702', '45.83', 3, ['19.00', '7.00'], '58', '2026-12-03'];
         yield 'fixture-019' => ['S7-EINV-003', 'RE-2026-0703', '11.90', 1, ['19.00'], '58', '2026-12-03'];
         yield 'fixture-020' => ['S7-EINV-005', 'RE-2026-0705', '11.90', 1, ['19.00'], '58', '2026-12-03'];
+        yield 'fixture-021' => ['S8-EINV-001', 'RE-2026-0801', '11.90', 1, ['19.00'], '58', '2026-12-05', "Müller 'Bad' GmbH (Nord) & Co."];
     }
 
     /**
