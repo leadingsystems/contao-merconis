@@ -48,6 +48,9 @@ final class EInvoicingOutputFormatTest extends TestCase
         yield 'keyword entered twice' => [['xml', 'hybrid'], 'xml, hybrid'];
     }
 
+    /**
+     * @dataProvider invalidParameterValueProvider
+     */
     #[DataProvider('invalidParameterValueProvider')]
     public function testEveryOtherValueIsInvalidAndNamedInTheFailureReason(mixed $parameterValue, string $expectedReasonParameter): void
     {

@@ -28,6 +28,9 @@ final class EInvoicingStoredSepaMandateLanguageKeysTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testStoredSepaMandateLanguageKeysExistInLanguageFile(string $language): void
     {

@@ -54,6 +54,8 @@ final class EInvoiceScriptOutputFormatTest extends TestCase
     }
 
     /**
+     * @dataProvider hybridParameterProvider
+     *
      * @param array<string, mixed> $flexParameters
      */
     #[DataProvider('hybridParameterProvider')]
@@ -129,6 +131,9 @@ final class EInvoiceScriptOutputFormatTest extends TestCase
         yield 'empty value' => ['', ''];
     }
 
+    /**
+     * @dataProvider invalidParameterValueProvider
+     */
     #[DataProvider('invalidParameterValueProvider')]
     public function testEveryOtherValueCreatesNoEInvoiceAndReportsTheInvalidOutputFormat(mixed $parameterValue, string $reportedValue): void
     {
@@ -172,6 +177,8 @@ final class EInvoiceScriptOutputFormatTest extends TestCase
     }
 
     /**
+     * @dataProvider collisionProvider
+     *
      * @param array<string, string> $flexParameters
      */
     #[DataProvider('collisionProvider')]

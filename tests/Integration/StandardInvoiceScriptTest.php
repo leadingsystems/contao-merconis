@@ -73,6 +73,9 @@ final class StandardInvoiceScriptTest extends TestCase
         yield 'online payment service (68)' => ['68', false];
     }
 
+    /**
+     * @dataProvider paymentMeansCodeProvider
+     */
     #[DataProvider('paymentMeansCodeProvider')]
     public function testAccountBlockAppearsOnlyForTheCodesWithSellerAccounts(string $paymentMeansCode, bool $accountBlockExpected): void
     {
@@ -141,6 +144,9 @@ final class StandardInvoiceScriptTest extends TestCase
         yield 'empty customer number' => [''];
     }
 
+    /**
+     * @dataProvider emptyCustomerNumberProvider
+     */
     #[DataProvider('emptyCustomerNumberProvider')]
     public function testCustomerNumberWithoutValueIsShownAsDash(string $customerNumber): void
     {

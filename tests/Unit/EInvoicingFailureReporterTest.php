@@ -554,6 +554,8 @@ final class EInvoicingFailureReporterTest extends TestCase
      * 3.6, Regeln 3 und 5; Abschnitt 6.8): als letzter Absatz der
      * Händlerbenachrichtigung und am Ende des `tl_log`-Eintrags, unabhängig
      * von Ausgang, Auslöser und Rechnungsnummer.
+     *
+     * @dataProvider deliveryDateHintCaseProvider
      */
     #[DataProvider('deliveryDateHintCaseProvider')]
     public function testDeliveryDateHintEndsTheNotificationAndTheLogEntry(

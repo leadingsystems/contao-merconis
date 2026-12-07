@@ -26,6 +26,9 @@ use Psr\Log\LogLevel;
  * druckt dessen Werte (Impl 0037; ADR 0008, Entscheidungen 1, 3 und 4). Das
  * Beispiel wird aus der Migration gelesen, damit Dokumentation und Test
  * nicht auseinanderlaufen.
+ *
+ * @runTestsInSeparateProcesses
+ * @preserveGlobalState disabled
  */
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]

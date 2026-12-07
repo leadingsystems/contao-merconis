@@ -66,6 +66,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         }
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testEveryCodeHasADescriptionWithMatchingPlaceholders(string $language): void
     {
@@ -97,6 +100,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         }
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testFieldMappingInvalidHasDescriptionsWithAndWithoutKey(string $language): void
     {
@@ -116,6 +122,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         }
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testOrderReconciliationCodesHaveDescriptionsWithTheirParameters(string $language): void
     {
@@ -139,6 +148,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testInvalidOutputFormatHasADescriptionWithThePassedValue(string $language): void
     {
@@ -156,6 +168,8 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
 
     /**
      * Duplikatschutz der Console (Impl 0036, Tabelle; Impl 0035).
+     *
+     * @dataProvider languageProvider
      */
     #[DataProvider('languageProvider')]
     public function testAlreadyIssuedHasADescriptionWithThePaths(string $language): void
@@ -173,6 +187,8 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
     /**
      * Hinweis zum Lieferdatum (`spec/product/27-e-invoicing.md`, Abschnitt
      * 3.6, Regel 3; Abschnitt 6.8).
+     *
+     * @dataProvider languageProvider
      */
     #[DataProvider('languageProvider')]
     public function testDeliveryDateHintNamesTheCalendarMonthAndTheFieldOfTheOrder(string $language): void
@@ -186,6 +202,8 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
 
     /**
      * Fehlersituationen der Rechnungsnachricht (Impl 0036, Tabelle).
+     *
+     * @dataProvider languageProvider
      */
     #[DataProvider('languageProvider')]
     public function testInvoiceMessageCodesHaveDescriptionsWithTheirParameters(string $language): void
@@ -205,6 +223,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         }
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testMerchantNotificationTextsExistWithTheExpectedPlaceholders(string $language): void
     {
@@ -242,6 +263,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testBackendFeedbackTextsExistWithTheExpectedPlaceholders(string $language): void
     {
@@ -256,6 +280,9 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         }
     }
 
+    /**
+     * @dataProvider languageProvider
+     */
     #[DataProvider('languageProvider')]
     public function testLanguageFileContainsNoCodesOutsideTheCatalog(string $language): void
     {

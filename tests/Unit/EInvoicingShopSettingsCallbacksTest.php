@@ -114,6 +114,9 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         EInvoicingShopSettingsCallbacks::validateSellerAccounts(json_encode([['de49 6604 0018 0220 8700 00', '', '']]));
     }
 
+    /**
+     * @dataProvider invalidBicLengthProvider
+     */
     #[DataProvider('invalidBicLengthProvider')]
     public function testSellerAccountsRejectBicWithWrongLength(string $postedBic, string $expectedMessage): void
     {
@@ -189,6 +192,9 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider unreadableAccountsProvider
+     */
     #[DataProvider('unreadableAccountsProvider')]
     public function testSellerAccountsRejectUnreadableValue(string $postedAccounts): void
     {
@@ -241,6 +247,9 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         EInvoicingShopSettingsCallbacks::validateRemittanceTemplate('RE {}');
     }
 
+    /**
+     * @dataProvider acceptedRemittanceTemplateProvider
+     */
     #[DataProvider('acceptedRemittanceTemplateProvider')]
     public function testRemittanceTemplateAcceptsKnownPlaceholdersAndFreeText(string $template): void
     {
@@ -279,6 +288,9 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider noPaidStatusDimensionProvider
+     */
     #[DataProvider('noPaidStatusDimensionProvider')]
     public function testPaidStatusValueOptionsAreEmptyWithoutDimension(?string $paidStatusDimension): void
     {

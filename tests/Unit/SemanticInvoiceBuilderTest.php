@@ -331,6 +331,8 @@ final class SemanticInvoiceBuilderTest extends TestCase
      * Artikelnummer mit `decodeEntities`: `<` als `&#60;`, `&amp;` aus
      * Importen); vorrangige Quellen fehlen.
      *
+     * @dataProvider itemNameSourceProvider
+     *
      * @param list<string> $removedSources
      */
     #[DataProvider('itemNameSourceProvider')]
@@ -1203,6 +1205,8 @@ final class SemanticInvoiceBuilderTest extends TestCase
     }
 
     /**
+     * @dataProvider failureScenarioProvider
+     *
      * @param \Closure(array<int, mixed>): array<int, mixed>                      $mutateFixtureInput
      * @param list<array{0: EInvoicingErrorCode, 1: array<string, string>}> $expectedFailureReasons
      */

@@ -63,6 +63,9 @@ final class IssuedEInvoiceFinderTest extends TestCase
         yield 'other attachment' => ['delivery-note-2026120331.pdf', false];
     }
 
+    /**
+     * @dataProvider fileNameProvider
+     */
     #[DataProvider('fileNameProvider')]
     public function testRecognizesTheFileNamesOfTheEInvoice(string $fileName, bool $isEInvoice): void
     {

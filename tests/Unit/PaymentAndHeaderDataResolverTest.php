@@ -110,6 +110,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider emptyPaymentTermsDaysProvider
+     *
      * @param array<string, mixed> $paymentMethod
      */
     #[DataProvider('emptyPaymentTermsDaysProvider')]
@@ -145,6 +147,9 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         self::assertSame('2027-01-14', $secondData->paymentTerms->dueDate?->format('Y-m-d'));
     }
 
+    /**
+     * @dataProvider termsNoteLanguageProvider
+     */
     #[DataProvider('termsNoteLanguageProvider')]
     public function testPaymentTermsNoteIsTakenInTheGivenLanguage(string $language, string $expectedTermsNote): void
     {
@@ -214,6 +219,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider orderCustomerNumberProvider
+     *
      * @param array<string, mixed> $order
      */
     #[DataProvider('orderCustomerNumberProvider')]
@@ -241,6 +248,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider mappedCustomerNumberProvider
+     *
      * @param array<string, mixed> $personalData
      * @param array<string, mixed> $mappingFileContent
      */
@@ -311,6 +320,9 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         self::assertSame('K&M-(1001) RE-2026-0815', $paymentAndHeaderData->remittanceInformation);
     }
 
+    /**
+     * @dataProvider deliveryDateOverrideProvider
+     */
     #[DataProvider('deliveryDateOverrideProvider')]
     public function testDeliveryDateUsesTheMerchantOverride(mixed $deliveryDateOverride): void
     {
@@ -331,6 +343,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider missingDeliveryDateOverrideProvider
+     *
      * @param array<string, mixed> $order
      */
     #[DataProvider('missingDeliveryDateOverrideProvider')]
@@ -364,6 +378,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider paidStatusProvider
+     *
      * @param array<string, mixed> $shopSettings
      */
     #[DataProvider('paidStatusProvider')]
@@ -417,6 +433,9 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         yield 'invalid dimension' => [[$dimensionField => '6', $valuesField => serialize(['payedAndShipped'])], false];
     }
 
+    /**
+     * @dataProvider paidNoteLanguageProvider
+     */
     #[DataProvider('paidNoteLanguageProvider')]
     public function testPaidNoteIsTheFixedTextInTheGivenLanguage(string $language, string $expectedTermsNote): void
     {
@@ -480,6 +499,9 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         self::assertSame('Payable within 14 days.', $openTerms->termsNote);
     }
 
+    /**
+     * @dataProvider sellerAccountRuleProvider
+     */
     #[DataProvider('sellerAccountRuleProvider')]
     public function testSellerAccountsFollowThePaymentMeansCode(
         string $paymentMeansCode,
@@ -574,6 +596,9 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider unreadableSellerAccountsProvider
+     */
     #[DataProvider('unreadableSellerAccountsProvider')]
     public function testUnreadableSellerAccountsYieldNoAccount(mixed $storedAccounts): void
     {
@@ -596,6 +621,8 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider remittanceTemplateProvider
+     *
      * @param array<string, mixed> $order
      */
     #[DataProvider('remittanceTemplateProvider')]
@@ -696,6 +723,9 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         self::assertNull($this->resolveWithOrder(['customerNr' => '42'])->remittanceInformation);
     }
 
+    /**
+     * @dataProvider sellerIdentifierProvider
+     */
     #[DataProvider('sellerIdentifierProvider')]
     public function testSellerIdentifierComesFromTheShopSettings(mixed $storedSellerIdentifier, ?string $expectedSellerIdentifier): void
     {
