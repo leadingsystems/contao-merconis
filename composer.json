@@ -28,7 +28,9 @@
     "paypal/rest-api-sdk-php": "^1.13",
     "tecnickcom/tcpdf": "^6.2.22",
     "horstoeko/zugferd": "^1.0",
-    "mpdf/mpdf": "^8.0"
+    "mpdf/mpdf": "^8.0",
+    "psr/clock": "^1.0",
+    "symfony/clock": "^6.4 || ^7.0"
   },
   "autoload": {
     "psr-4": {
