@@ -3,20 +3,41 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
+require_once __DIR__ . '/../Support/EInvoicingFailureTestSupport.php';
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingVisiblePartTestSupport.php';
 
+use Contao\CoreBundle\Framework\ContaoFramework;
 use DateTimeImmutable;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingVisiblePartTestSupport;
 use PHPUnit\Framework\TestCase;
 
 final class ZugferdDocumentGeneratorFixtureTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        EInvoicingLanguageFileLoaderStub::reset();
+    }
+
+    protected function tearDown(): void
+    {
+        EInvoicingLanguageFileLoaderStub::reset();
+        EInvoicingConfigStub::$values = [];
+
+        parent::tearDown();
+    }
+
     /**
      * @dataProvider fixtureProvider
      *
@@ -29,6 +50,7 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
     ): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        EInvoicingConfigStub::$values = ['dateFormat' => 'd.m.Y'];
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -41,12 +63,15 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
             $fieldMapping
         );
 
-        $htmlRenderer = new VisibleInvoiceHtmlRenderer();
-        $visibleHtml = $htmlRenderer->render($invoice);
+        $framework = EInvoicingFailureTestSupport::configureFrameworkAdapters($this->createMock(ContaoFramework::class));
+        $projectDirWithoutBackgroundImage = sys_get_temp_dir() . '/merconis-zugferd-tests';
+        $visibleHtml = EInvoicingVisiblePartTestSupport::createRenderer($framework, $projectDirWithoutBackgroundImage)
+            ->render($orderData, $invoice, (string) $orderData['customerLanguage']);
 
         self::assertStringContainsString($invoiceNumber, $visibleHtml);
         self::assertStringContainsString('Merconis GmbH', $visibleHtml);
         self::assertStringContainsString('LS-Vorname LS-Nachname', $visibleHtml);
+        self::assertStringContainsString('08.10.2026', $visibleHtml);
 
         foreach ($expectedLineItemNames as $expectedLineItemName) {
             self::assertStringContainsString($expectedLineItemName, $visibleHtml);
@@ -54,8 +79,7 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
 
         $generatedDocument = (new ZugferdDocumentGenerator(
             new ZugferdXmlGenerator(),
-            $htmlRenderer,
-            new ZugferdHybridPdfGenerator(sys_get_temp_dir() . '/merconis-zugferd-tests'),
+            new ZugferdHybridPdfGenerator($projectDirWithoutBackgroundImage),
         ))->generate($invoice, $visibleHtml);
 
         self::assertSame('invoice-' . $invoiceNumber . '-zugferd.pdf', $generatedDocument->fileName);

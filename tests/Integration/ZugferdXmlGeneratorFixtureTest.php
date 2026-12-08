@@ -21,22 +21,35 @@ use PHPUnit\Framework\TestCase;
 final class ZugferdXmlGeneratorFixtureTest extends TestCase
 {
     /**
+     * Das Referenz-XML entsteht über `merconis:einvoice:export <_meta.orderNr>
+     * --evaluation` (Impl 0038): Rechnungsnummer (BT-1) ist die Bestellnummer
+     * aus Ebene 2, das Rechnungsdatum (BT-2) stammt aus dem Referenz-XML.
+     * Fälligkeitsdatum (BT-9, Spec 27, Abschnitt 6.2) und Lieferdatum (BT-72,
+     * Abschnitt 6.8) werden aus diesem Datum berechnet.
+     *
      * @dataProvider fixtureProvider
      *
      * @param list<string> $expectedTaxRates
      */
     public function testGeneratesCiiXmlForStageFixture(
         string $fixtureId,
-        string $invoiceNumber,
         string $expectedGrandTotalAmount,
         int $expectedLineItemCount,
         array $expectedTaxRates,
         string $expectedPaymentMeansCode,
-        string $invoiceDate,
         string $expectedBuyerName = 'LS-Vorname LS-Nachname',
     ): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        $referenceXml = EInvoicingFixtureLoader::loadReferenceXml($fixtureId);
+        $invoiceNumber = (string) $orderData['orderNr'];
+        $invoiceDate = $this->referenceInvoiceDate($referenceXml);
+
+        self::assertSame(
+            '',
+            trim((string) ($orderData['einvoicingDeliveryDate'] ?? '')),
+            'BT-72 follows the invoice date only without a delivery date override.'
+        );
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -45,7 +58,7 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             $shippingMethod,
             $taxRates,
             $invoiceNumber,
-            new DateTimeImmutable($invoiceDate),
+            $invoiceDate,
             $fieldMapping
         );
 
@@ -57,7 +70,18 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         $xpath = new DOMXPath($document);
         $xpath->registerNamespace('rsm', 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100');
         $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $xpath->registerNamespace('udt', 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100');
 
+        $paymentTermsDays = (int) ($paymentMethod['einvoicingPaymentTermsDays'] ?? 0);
+
+        self::assertSame(
+            $invoiceDate->modify('+' . $paymentTermsDays . ' days')->format('Ymd'),
+            $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime/udt:DateTimeString)')
+        );
+        self::assertSame(
+            $invoiceDate->format('Ymd'),
+            $xpath->evaluate('string(//ram:ApplicableHeaderTradeDelivery/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString)')
+        );
         self::assertSame('urn:cen.eu:en16931:2017', $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID)'));
         self::assertSame($invoiceNumber, $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:ID)'));
         self::assertSame('380', $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:TypeCode)'));
@@ -78,8 +102,35 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             $this->xpathStrings($xpath, '//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:RateApplicablePercent')
         );
         self::assertSame(
-            $this->canonicalizeXml(EInvoicingFixtureLoader::loadReferenceXml($fixtureId)),
+            $this->canonicalizeXml($referenceXml),
             $this->canonicalizeXml($xml)
+        );
+    }
+
+    /**
+     * Ebene 1 und Ebene 2 stammen aus derselben Bestellung; aus ihr ist das
+     * Referenz-XML erzeugt (Impl 0038).
+     *
+     * @dataProvider fixtureProvider
+     */
+    public function testFixtureOrderNumberMatchesOrderSnapshotAndReferenceXml(string $fixtureId): void
+    {
+        [$orderData] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        $fixtureMeta = EInvoicingFixtureLoader::loadFixtureMeta($fixtureId);
+
+        $document = new DOMDocument();
+        $document->loadXML(EInvoicingFixtureLoader::loadReferenceXml($fixtureId));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('rsm', 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100');
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+
+        self::assertIsString($fixtureMeta['orderNr'] ?? null);
+        self::assertNotSame('', $fixtureMeta['orderNr']);
+        self::assertSame($fixtureMeta['orderNr'], (string) $orderData['orderNr']);
+        self::assertSame(
+            $fixtureMeta['orderNr'],
+            $xpath->evaluate('string(/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:ID)')
         );
     }
 
@@ -535,6 +586,32 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         return (int) round((float) $amount * 100);
     }
 
+    /**
+     * Rechnungsdatum (BT-2) des Referenz-XML, Format 102 (`JJJJMMTT`).
+     */
+    private function referenceInvoiceDate(string $referenceXml): DateTimeImmutable
+    {
+        $document = new DOMDocument();
+        $document->loadXML($referenceXml);
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('rsm', 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100');
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $xpath->registerNamespace('udt', 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100');
+
+        $issueDatePath = '/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString';
+
+        self::assertSame('102', $xpath->evaluate('string(' . $issueDatePath . '/@format)'));
+
+        $issueDateValue = $xpath->evaluate('string(' . $issueDatePath . ')');
+        $invoiceDate = DateTimeImmutable::createFromFormat('!Ymd', $issueDateValue);
+
+        self::assertInstanceOf(DateTimeImmutable::class, $invoiceDate);
+        self::assertSame($issueDateValue, $invoiceDate->format('Ymd'));
+
+        return $invoiceDate;
+    }
+
     private function canonicalizeXml(string $xml): string
     {
         $document = new DOMDocument();
@@ -545,26 +622,29 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{0: string, 1: string, 2: string, 3: int, 4: list<string>, 5: string, 6: string, 7?: string}>
+     * Fixtures mit Referenz-XML; Rechnungsnummer und Rechnungsdatum stehen
+     * nicht im Provider (Impl 0038).
+     *
+     * @return iterable<string, array{0: string, 1: string, 2: int, 3: list<string>, 4: string, 5?: string}>
      */
     public static function fixtureProvider(): iterable
     {
-        yield 'fixture-001' => ['S1-EINV-001', 'RE-2026-0001', '11.90', 1, ['19.00'], '58', '2026-12-02'];
-        yield 'fixture-002' => ['S1-EINV-002', 'RE-2026-0002', '132.09', 3, ['19.00'], '58', '2026-12-02'];
-        yield 'fixture-003' => ['S1-EINV-003', 'RE-2026-0003', '22.60', 2, ['19.00', '7.00'], '58', '2026-12-02'];
-        yield 'fixture-004' => ['S2-EINV-006', 'RE-2026-0206', '18.92', 1, ['19.00'], '58', '2026-12-03'];
-        yield 'fixture-005' => ['S2-EINV-010', 'RE-2026-0210', '28.91', 2, ['19.00', '7.00'], '58', '2026-12-03'];
-        yield 'fixture-006' => ['S3-EINV-001', '2026102677', '11.90', 1, ['19.00'], '59', '2026-12-03'];
-        yield 'fixture-007' => ['S3-EINV-002', '2026102678', '11.90', 1, ['19.00'], '68', '2026-12-03'];
-        yield 'fixture-008' => ['S4-EINV-001', 'RE-2026-0401', '10.00', 1, ['0.00'], '58', '2026-12-03'];
-        yield 'fixture-009' => ['S4-EINV-002', 'RE-2026-0402', '11.90', 1, ['19.00'], '58', '2026-12-03'];
-        yield 'fixture-010' => ['S4-EINV-003', 'RE-2026-0403', '10.00', 1, ['0.00'], '58', '2026-12-03'];
-        yield 'fixture-011' => ['S4-EINV-004', 'RE-2026-0404', '10.00', 1, ['0.00'], '58', '2026-12-03'];
-        yield 'fixture-012' => ['S4-EINV-006', 'RE-2026-0406', '10.00', 1, ['0.00'], '58', '2026-12-03'];
-        yield 'fixture-013' => ['S6-EINV-001', 'RE-2026-0601', '45.82', 3, ['19.00', '7.00'], '58', '2026-12-02'];
-        yield 'fixture-014' => ['S6-EINV-002', 'RE-2026-0602', '45.83', 3, ['19.00', '7.00'], '58', '2026-12-03'];
-        yield 'fixture-015' => ['S6-EINV-003', 'RE-2026-0603', '18.01', 2, ['0.00'], '58', '2026-12-02'];
-        yield 'fixture-016' => ['S6-EINV-004', 'RE-2026-0604', '11.90', 1, ['19.00'], '58', '2026-12-02', 'LS-Firma GmbH'];
+        yield 'fixture-001' => ['S1-EINV-001', '11.90', 1, ['19.00'], '58'];
+        yield 'fixture-002' => ['S1-EINV-002', '132.09', 3, ['19.00'], '58'];
+        yield 'fixture-003' => ['S1-EINV-003', '22.60', 2, ['19.00', '7.00'], '58'];
+        yield 'fixture-004' => ['S2-EINV-006', '18.92', 1, ['19.00'], '58'];
+        yield 'fixture-005' => ['S2-EINV-010', '28.91', 2, ['19.00', '7.00'], '58'];
+        yield 'fixture-006' => ['S3-EINV-001', '11.90', 1, ['19.00'], '59'];
+        yield 'fixture-007' => ['S3-EINV-002', '11.90', 1, ['19.00'], '68'];
+        yield 'fixture-008' => ['S4-EINV-001', '10.00', 1, ['0.00'], '58'];
+        yield 'fixture-009' => ['S4-EINV-002', '11.90', 1, ['19.00'], '58'];
+        yield 'fixture-010' => ['S4-EINV-003', '10.00', 1, ['0.00'], '58'];
+        yield 'fixture-011' => ['S4-EINV-004', '10.00', 1, ['0.00'], '58'];
+        yield 'fixture-012' => ['S4-EINV-006', '10.00', 1, ['0.00'], '58'];
+        yield 'fixture-013' => ['S6-EINV-001', '45.82', 3, ['19.00', '7.00'], '58'];
+        yield 'fixture-014' => ['S6-EINV-002', '45.83', 3, ['19.00', '7.00'], '58'];
+        yield 'fixture-015' => ['S6-EINV-003', '18.01', 2, ['0.00'], '58'];
+        yield 'fixture-016' => ['S6-EINV-004', '11.90', 1, ['19.00'], '58', 'LS-Firma GmbH'];
     }
 
     /**

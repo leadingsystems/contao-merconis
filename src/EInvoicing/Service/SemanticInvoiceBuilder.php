@@ -1032,38 +1032,56 @@ final class SemanticInvoiceBuilder
     }
 
     /**
+     * Name der Lieferanschrift (BT-70, Spec 27, Abschnitt 6.7): Bei
+     * abweichender Lieferadresse als Ganzes aus der Lieferadresse, sobald dort
+     * Firma, Vorname oder Nachname gefüllt ist; einzelne leere Namensfelder
+     * werden nicht aus der Rechnungsadresse ergänzt. Erst wenn alle drei leer
+     * sind, gilt der Name der Rechnungsadresse.
+     *
      * @param array<string, mixed> $personalData
      */
     private function resolveShipToName(array $personalData, EInvoicingFieldMapping $fieldMapping, bool $useAlternativeAddress): ?string
     {
-        $company = $this->resolveShipToValue(
+        if ($useAlternativeAddress) {
+            $alternativeName = $this->resolvePartyName(
+                $personalData,
+                $fieldMapping,
+                EInvoicingFieldMapping::COMPANY_ALTERNATIVE,
+                EInvoicingFieldMapping::FIRSTNAME_ALTERNATIVE,
+                EInvoicingFieldMapping::LASTNAME_ALTERNATIVE
+            );
+
+            if ($alternativeName !== null) {
+                return $alternativeName;
+            }
+        }
+
+        return $this->resolvePartyName(
             $personalData,
             $fieldMapping,
             EInvoicingFieldMapping::COMPANY,
-            EInvoicingFieldMapping::COMPANY_ALTERNATIVE,
-            $useAlternativeAddress
+            EInvoicingFieldMapping::FIRSTNAME,
+            EInvoicingFieldMapping::LASTNAME
         );
+    }
 
-        if ($company !== null) {
-            return $company;
-        }
-
-        return $this->joinValues([
-            $this->resolveShipToValue(
-                $personalData,
-                $fieldMapping,
-                EInvoicingFieldMapping::FIRSTNAME,
-                EInvoicingFieldMapping::FIRSTNAME_ALTERNATIVE,
-                $useAlternativeAddress
-            ),
-            $this->resolveShipToValue(
-                $personalData,
-                $fieldMapping,
-                EInvoicingFieldMapping::LASTNAME,
-                EInvoicingFieldMapping::LASTNAME_ALTERNATIVE,
-                $useAlternativeAddress
-            ),
-        ]);
+    /**
+     * Firma, sonst Vor- und Nachname einer Adresse.
+     *
+     * @param array<string, mixed> $personalData
+     */
+    private function resolvePartyName(
+        array $personalData,
+        EInvoicingFieldMapping $fieldMapping,
+        string $companyKey,
+        string $firstnameKey,
+        string $lastnameKey,
+    ): ?string {
+        return $this->mappedValue($personalData, $fieldMapping, $companyKey)
+            ?? $this->joinValues([
+                $this->mappedValue($personalData, $fieldMapping, $firstnameKey),
+                $this->mappedValue($personalData, $fieldMapping, $lastnameKey),
+            ]);
     }
 
     /**

@@ -23,6 +23,7 @@ class OrderEInvoicingDocumentGenerator
         private readonly Connection $connection,
         private readonly SemanticInvoiceBuilder $semanticInvoiceBuilder,
         private readonly ZugferdDocumentGenerator $documentGenerator,
+        private readonly VisibleInvoicePartRenderer $visiblePartRenderer,
         private readonly SepaMandateFallbackResolver $sepaMandateFallbackResolver,
         private readonly EInvoicingFieldMappingResolver $fieldMappingResolver,
     ) {
@@ -38,7 +39,6 @@ class OrderEInvoicingDocumentGenerator
         string $orderNumber,
         ?string $invoiceNumber = null,
         ?DateTimeImmutable $invoiceDate = null,
-        ?string $visibleHtml = null,
         EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MANUAL_GENERATION,
     ): GeneratedZugferdDocument {
         $normalizedOrderNumber = trim($orderNumber);
@@ -60,7 +60,6 @@ class OrderEInvoicingDocumentGenerator
             $orderId,
             $invoiceNumber ?? $normalizedOrderNumber,
             $invoiceDate,
-            $visibleHtml,
             $entryPoint
         );
     }
@@ -69,6 +68,8 @@ class OrderEInvoicingDocumentGenerator
      * Erzeugt die E-Rechnung. Fehlen bei SEPA-Lastschrift Mandatsreferenz
      * oder Käufer-IBAN im Snapshot, wird das Paar des Mitglieds verwendet
      * und erst nach erfolgreicher Erzeugung in den Snapshot zurückgeschrieben.
+     * Den sichtbaren Teil erzeugt die Schicht selbst, für beide
+     * Einstiegspunkte gleich (ADR 0008).
      *
      * @param EInvoicingEntryPoint $entryPoint Einstiegspunkt für das Protokoll beim Zurückschreiben der Mandatsdaten;
      *                                         der Default deckt den Nachrichtenversand ab, weil das
@@ -81,17 +82,22 @@ class OrderEInvoicingDocumentGenerator
         int $orderId,
         string $invoiceNumber,
         ?DateTimeImmutable $invoiceDate = null,
-        ?string $visibleHtml = null,
         EInvoicingEntryPoint $entryPoint = EInvoicingEntryPoint::MESSAGE_DISPATCH,
     ): GeneratedZugferdDocument {
         $normalizedInvoiceNumber = $this->normalizeInvoiceNumber($invoiceNumber);
         $orderData = $this->loadOrderData($orderId);
         $sepaMandateFallback = $this->sepaMandateFallbackResolver->resolve($orderData);
+        $effectiveOrderData = $sepaMandateFallback?->applyToOrderData($orderData) ?? $orderData;
 
         $semanticInvoice = $this->buildSemanticInvoice(
-            $sepaMandateFallback?->applyToOrderData($orderData) ?? $orderData,
+            $effectiveOrderData,
             $normalizedInvoiceNumber,
             $invoiceDate
+        );
+        $visibleHtml = $this->visiblePartRenderer->render(
+            $effectiveOrderData,
+            $semanticInvoice,
+            $this->resolveOrderLanguage($effectiveOrderData)
         );
         $generatedDocument = $this->documentGenerator->generate($semanticInvoice, $visibleHtml);
 
@@ -192,6 +198,20 @@ class OrderEInvoicingDocumentGenerator
             $invoiceDate ?? new DateTimeImmutable('now'),
             $fieldMapping
         );
+    }
+
+    /**
+     * Sprache der Bestellung (`customerLanguage`) mit derselben Auflösung wie
+     * die Zahlungsbedingung im `SemanticInvoiceBuilder`, damit der sichtbare
+     * Teil und BT-20 dieselbe Sprache verwenden.
+     *
+     * @param array<string, mixed> $orderData
+     */
+    private function resolveOrderLanguage(array $orderData): string
+    {
+        $customerLanguage = trim((string) ($orderData['customerLanguage'] ?? ''));
+
+        return $customerLanguage !== '' ? $customerLanguage : 'en';
     }
 
     private function findOrderIdByOrderNumber(string $orderNumber): ?int

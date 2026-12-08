@@ -10,14 +10,15 @@ final class ZugferdDocumentGenerator
 {
     public function __construct(
         private readonly ZugferdXmlGenerator $xmlGenerator,
-        private readonly VisibleInvoiceHtmlRenderer $htmlRenderer,
         private readonly ZugferdHybridPdfGenerator $hybridPdfGenerator,
     ) {
     }
 
-    public function generate(SemanticInvoice $invoice, ?string $visibleHtml = null): GeneratedZugferdDocument
+    /**
+     * @param string $visibleHtml Sichtbarer Teil aus `VisibleInvoicePartRenderer` (ADR 0008)
+     */
+    public function generate(SemanticInvoice $invoice, string $visibleHtml): GeneratedZugferdDocument
     {
-        $visibleHtml ??= $this->htmlRenderer->render($invoice);
         $xmlContent = $this->xmlGenerator->generate($invoice);
         $pdfContent = $this->hybridPdfGenerator->generate($invoice, $visibleHtml, $xmlContent);
 

@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFailureTestSupport.php';
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingVisiblePartTestSupport.php';
 
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Doctrine\DBAL\Connection;
@@ -13,10 +14,11 @@ use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationExcep
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingVisibleCommentResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoicePartRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
@@ -25,14 +27,16 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingVisiblePartTestSupport;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 /**
- * Die gemeinsame Schicht lädt die Mapping-Datei relativ zum Projektverzeichnis
- * und nutzt sie für beide Einstiegsmethoden; eine ungültige Datei verhindert
- * die Erzeugung ohne Rückfall und ohne Zurückschreiben der Mandatsdaten.
+ * Die gemeinsame Schicht lädt die Mapping-Datei und die Kommentar-Datei
+ * relativ zum Projektverzeichnis und nutzt sie für beide Einstiegsmethoden;
+ * eine ungültige Datei verhindert die Erzeugung ohne Rückfall und ohne
+ * Zurückschreiben der Mandatsdaten.
  */
 final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
 {
@@ -141,6 +145,34 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
         self::assertSame('Hauptstraße 12a', $semanticInvoice->buyer['street']);
     }
 
+    /**
+     * Beide Einstiegsmethoden erzeugen den sichtbaren Teil in der Schicht und
+     * laden dafür die Sprachdateien in der Sprache der Bestellung (ADR 0008).
+     */
+    public function testBothEntryMethodsRenderTheVisiblePartInTheOrderLanguage(): void
+    {
+        $documentGenerator = $this->createDocumentGenerator();
+        $expectedLanguageFileCalls = [['default', 'de', true], ['einvoicing', 'de', true]];
+
+        $documentGenerator->generateForOrderId((int) $this->orderData['id'], self::INVOICE_NUMBER);
+
+        self::assertSame($expectedLanguageFileCalls, EInvoicingLanguageFileLoaderStub::$calls);
+
+        EInvoicingLanguageFileLoaderStub::reset();
+        $documentGenerator->generateForOrderNumber((string) $this->orderData['orderNr'], self::INVOICE_NUMBER);
+
+        self::assertSame($expectedLanguageFileCalls, EInvoicingLanguageFileLoaderStub::$calls);
+    }
+
+    public function testOrderWithoutCustomerLanguageRendersTheVisiblePartInEnglish(): void
+    {
+        $this->orderData['customerLanguage'] = '';
+
+        $this->createDocumentGenerator()->generateForOrderId((int) $this->orderData['id'], self::INVOICE_NUMBER);
+
+        self::assertSame([['default', 'en', true], ['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
+    }
+
     public function testInvalidMappingFilePreventsGenerationWithoutFallbackOnBothEntryMethods(): void
     {
         $this->writeMappingFile("<?php\n\nreturn ['strasse' => 'street'];\n");
@@ -171,6 +203,64 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
         );
 
         self::assertSame([], $this->snapshotUpdates);
+    }
+
+    /**
+     * Die Kommentar-Datei wirkt wie die Mapping-Datei in beiden
+     * Einstiegsmethoden; ihr Text erscheint nur im sichtbaren Teil, nicht im
+     * XML (Spec 27, Abschnitt 3.9).
+     */
+    public function testCommentFileIsUsedByBothEntryMethodsButNotTakenIntoTheXml(): void
+    {
+        $this->writeCommentFile("<?php\n\nreturn static fn (array \$orderData, string \$language): string => '<p>Kommentar-Marker-4711</p>';\n");
+        $documentGenerator = $this->createDocumentGenerator();
+
+        $documents = [
+            $documentGenerator->generateForOrderId((int) $this->orderData['id'], self::INVOICE_NUMBER),
+            $documentGenerator->generateForOrderNumber((string) $this->orderData['orderNr'], self::INVOICE_NUMBER),
+        ];
+
+        foreach ($documents as $generatedDocument) {
+            self::assertStringStartsWith('%PDF-', $generatedDocument->pdfContent);
+            self::assertStringNotContainsString('Kommentar-Marker-4711', $generatedDocument->xmlContent);
+        }
+    }
+
+    public function testInvalidCommentFilePreventsGenerationOnBothEntryMethodsWithoutMandateWriteBack(): void
+    {
+        $this->orderData[EInvoicingSnapshotFields::ORDER_MANDATE_REFERENCE_ORDER_KEY] = '';
+        $this->orderData[EInvoicingSnapshotFields::ORDER_DEBTOR_IBAN_ORDER_KEY] = '';
+        $this->writeCommentFile("<?php\n\nreturn static function (array \$orderData, string \$language): string {\n    throw new \\RuntimeException('Kommentar kaputt');\n};\n");
+        $documentGenerator = $this->createDocumentGenerator();
+
+        $operations = [
+            fn () => $documentGenerator->generateForOrderId((int) $this->orderData['id'], self::INVOICE_NUMBER),
+            fn () => $documentGenerator->generateForOrderNumber((string) $this->orderData['orderNr'], self::INVOICE_NUMBER),
+        ];
+
+        foreach ($operations as $operation) {
+            $generationException = $this->captureGenerationException($operation);
+
+            self::assertCount(1, $generationException->failureReasons);
+            self::assertSame(EInvoicingErrorCode::VISIBLE_COMMENT_INVALID, $generationException->failureReasons[0]->code);
+            self::assertSame(
+                ['file' => EInvoicingVisibleCommentResolver::COMMENT_FILE_PATH, 'failureType' => EInvoicingVisibleCommentResolver::FAILURE_TYPE_CALL_FAILED],
+                $generationException->failureReasons[0]->parameters
+            );
+        }
+
+        self::assertSame([], $this->snapshotUpdates);
+    }
+
+    private function writeCommentFile(string $content): void
+    {
+        $commentFilePath = $this->projectDir . '/' . EInvoicingVisibleCommentResolver::COMMENT_FILE_PATH;
+
+        if (!is_dir(dirname($commentFilePath))) {
+            mkdir(dirname($commentFilePath), 0775, true);
+        }
+
+        file_put_contents($commentFilePath, $content);
     }
 
     private function writeMappingFile(string $content): void
@@ -204,9 +294,9 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
             new SemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
-                new VisibleInvoiceHtmlRenderer(),
                 new ZugferdHybridPdfGenerator($this->projectDir . '/var/cache')
             ),
+            EInvoicingVisiblePartTestSupport::createRenderer($framework, $this->projectDir),
             new SepaMandateFallbackResolver($this->connection, new NullLogger(), new EInvoicingFailureReasonFormatter($framework)),
             new EInvoicingFieldMappingResolver($this->projectDir)
         ) extends OrderEInvoicingDocumentGenerator {
@@ -219,6 +309,7 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
                 Connection $connection,
                 SemanticInvoiceBuilder $semanticInvoiceBuilder,
                 ZugferdDocumentGenerator $documentGenerator,
+                VisibleInvoicePartRenderer $visiblePartRenderer,
                 SepaMandateFallbackResolver $sepaMandateFallbackResolver,
                 EInvoicingFieldMappingResolver $fieldMappingResolver,
             ) {
@@ -227,6 +318,7 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
                     $connection,
                     $semanticInvoiceBuilder,
                     $documentGenerator,
+                    $visiblePartRenderer,
                     $sepaMandateFallbackResolver,
                     $fieldMappingResolver
                 );

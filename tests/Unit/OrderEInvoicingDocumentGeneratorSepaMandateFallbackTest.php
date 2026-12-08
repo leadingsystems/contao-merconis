@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
 require_once __DIR__ . '/../Support/EInvoicingFailureTestSupport.php';
 require_once __DIR__ . '/../Support/EInvoicingFixtureLoader.php';
+require_once __DIR__ . '/../Support/EInvoicingVisiblePartTestSupport.php';
 
 use Contao\CoreBundle\Framework\ContaoFramework;
 use DateTimeImmutable;
@@ -20,7 +21,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResol
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoicePartRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
@@ -29,6 +30,7 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingConfigStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingVisiblePartTestSupport;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -430,9 +432,9 @@ final class OrderEInvoicingDocumentGeneratorSepaMandateFallbackTest extends Test
             new SemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
-                new VisibleInvoiceHtmlRenderer(),
                 new ZugferdHybridPdfGenerator($this->pdfCacheDirectory)
             ),
+            EInvoicingVisiblePartTestSupport::createRenderer($framework, $this->pdfCacheDirectory),
             new SepaMandateFallbackResolver(
                 $this->connection,
                 $logger,
@@ -458,6 +460,7 @@ final class OrderEInvoicingDocumentGeneratorWithOrderData extends OrderEInvoicin
         Connection $connection,
         SemanticInvoiceBuilder $semanticInvoiceBuilder,
         ZugferdDocumentGenerator $documentGenerator,
+        VisibleInvoicePartRenderer $visiblePartRenderer,
         SepaMandateFallbackResolver $sepaMandateFallbackResolver,
         EInvoicingFieldMappingResolver $fieldMappingResolver,
     ) {
@@ -466,6 +469,7 @@ final class OrderEInvoicingDocumentGeneratorWithOrderData extends OrderEInvoicin
             $connection,
             $semanticInvoiceBuilder,
             $documentGenerator,
+            $visiblePartRenderer,
             $sepaMandateFallbackResolver,
             $fieldMappingResolver
         );

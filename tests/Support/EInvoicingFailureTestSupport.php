@@ -6,6 +6,7 @@ namespace LeadingSystems\MerconisBundle\Tests\Support;
 use Contao\Config;
 use Contao\CoreBundle\Framework\Adapter;
 use Contao\CoreBundle\Framework\ContaoFramework;
+use Contao\Date;
 use Contao\System;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter;
 use Merconis\Core\ls_shop_languageHelper;
@@ -116,7 +117,7 @@ final class EInvoicingFailureTestSupport
 {
     /**
      * Verbindet einen Framework-Mock mit den Stubs für Sprachdateien,
-     * Konfiguration und Fallback-Sprache.
+     * Konfiguration und Fallback-Sprache; `Date` bleibt die Contao-Klasse.
      */
     public static function configureFrameworkAdapters(MockObject&ContaoFramework $framework): ContaoFramework
     {
@@ -125,6 +126,7 @@ final class EInvoicingFailureTestSupport
             ->willReturnCallback(static fn (string $class): Adapter => match ($class) {
                 System::class => new Adapter(EInvoicingLanguageFileLoaderStub::class),
                 Config::class => new Adapter(EInvoicingConfigStub::class),
+                Date::class => new Adapter(Date::class),
                 ls_shop_languageHelper::class => new Adapter(EInvoicingFallbackLanguageStub::class),
             });
 

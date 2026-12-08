@@ -1,7 +1,7 @@
 # Manuelle Migration 002: Dynamic-Attachment-E-Invoicing-Script bereitstellen
 
 **Erstellt:** 2026-10-15
-**Aktualisiert:** 2026-12-04 (Mapping-Datei der Käuferdaten, Script-Markierung)
+**Aktualisiert:** 2026-12-08 (Geltungsbereich, Kommentar-Datei, Layout)
 
 ## Kontext
 
@@ -12,9 +12,10 @@ Contao-Dateisystem liegt und dem Nachrichtenmodell des Nachrichtentyps für Rech
 zugeordnet ist, enthalten Rechnungen eine E-Rechnung. Ohne Zuordnung werden Rechnungen
 wie bisher versendet.
 
-Neuinstallationen erhalten das Script über die Theme-Erweiterung. Diese Migration gilt
-für Systeme, die per Update aktualisiert werden: Dort richtet das Update das Script
-nicht ein.
+Diese Migration gilt für alle Systeme, auf denen das Script noch nicht eingerichtet
+ist: für Systeme, die per Update aktualisiert werden, und für Neuinstallationen, deren
+Theme-Erweiterung das Script nicht mitbringt. Das Update richtet das Script nicht ein.
+Bringt die Theme-Erweiterung das Script mit, ist diese Migration nicht nötig.
 
 ## POST-DEPLOY
 
@@ -143,6 +144,77 @@ Lieferadresse mit den Angaben der Bestellung vergleichen. Der sichtbare Teil der
 PDF-Datei zeigt nicht alle diese Angaben. Bei einer fehlerhaften Mapping-Datei nennt
 die Ausgabe des Befehls `EINVOICING_FIELD_MAPPING_INVALID`.
 
+## Kommentar-Datei (optional)
+
+Der sichtbare Teil der E-Rechnung (die PDF-Seiten) enthält nicht alle Angaben, die ein
+Shop auf seinen Rechnungen zeigen möchte, z. B. Lieferanschrift, Lieferdatum,
+Bankverbindung, Käuferreferenz oder Telefon des Käufers. Solche Angaben ergänzt eine
+Kommentar-Datei am Ende der Rechnung. Ohne Kommentar-Datei entsteht die E-Rechnung ohne
+diesen Block.
+
+Ziel der Kommentar-Datei:
+
+```text
+files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-visible-comment.php
+```
+
+Merconis liefert eine kommentierte Beispieldatei aus, die einen festen Text je Sprache
+zurückgibt:
+
+```text
+vendor/leadingsystems/contao-merconis/pcf-migrations/002-deploy-dynamic-attachment-einvoice-script/einvoicing-visible-comment.example.php
+```
+
+Anlegen:
+
+1. Die Beispieldatei an einen Arbeitsort kopieren und die Texte anpassen. Die
+   Beispieldatei selbst wirkt nicht; sie gilt erst unter dem Zielpfad.
+2. Die angepasste Datei per SFTP oder auf der Shell unter dem Zielpfad ablegen. Die
+   Datei gehört dem Shopbetreiber; Merconis legt sie nicht an und ändert sie nicht.
+
+Schnittstelle:
+
+- Die Datei gibt eine Funktion zurück. Die Funktion erhält die Bestelldaten (dieselben
+  Daten, die das bisherige Rechnungsscript `dynamicAttachment_invoice_01.php` erhält)
+  und die Sprache der Bestellung (z. B. `de` oder `en`) und gibt HTML als Text zurück.
+- Ein leerer Text bedeutet: kein Kommentarblock.
+- Das HTML erscheint unverändert. Werte aus den Bestelldaten vor der Ausgabe selbst
+  maskieren.
+- Die Datei wird bei jeder Erzeugung einer E-Rechnung neu eingebunden; sie darf daher
+  keine benannten Funktionen oder Klassen deklarieren.
+- Bilder nur als lokale Dateien mit absolutem Dateipfad auf dem Server einbinden, keine
+  Bilder von anderen Servern.
+- Der Kommentar gehört nur zum sichtbaren Teil und wird nicht in die strukturierten
+  Rechnungsdaten (XML) übernommen. Für den Inhalt ist der Shopbetreiber verantwortlich;
+  er darf den übrigen Angaben der Rechnung nicht widersprechen, weil bei Abweichungen
+  das XML maßgeblich ist.
+
+Position: Der Kommentar erscheint ganz am Ende der Rechnung, nach der Zusatzinfo der
+Zahlungsart, über die volle Breite und ohne eigene Überschrift. Reicht der Platz nicht,
+läuft er auf eine Folgeseite.
+
+Fehlerverhalten: Ist die Datei vorhanden, aber nicht auswertbar (Syntaxfehler oder
+Fehler beim Einbinden, keine Funktion als Rückgabe, Ausnahme oder Fehler in der
+Funktion, Rückgabe kein Text), wird keine E-Rechnung erzeugt. Die Benachrichtigung an
+die Shop-E-Mail-Adresse nennt den Fehlercode `EINVOICING_VISIBLE_COMMENT_INVALID`, den
+Pfad der Datei und die Fehlerart. Es gibt keinen Rückfall auf eine E-Rechnung ohne
+Kommentar.
+
+OPcache: Merconis lädt die Kommentar-Datei per `include`. Ist auf dem Server
+`opcache.validate_timestamps=0` gesetzt, wirken Änderungen an der Datei erst nach
+einem OPcache-Reset (z. B. Neustart von PHP-FPM).
+
+Prüfweg: Für eine Testbestellung die E-Rechnung im Einrichtungsmodus erzeugen:
+
+```text
+php vendor/bin/contao-console merconis:einvoice:export <Bestellnummer> --evaluation
+```
+
+Die erzeugten Dateien liegen unter `files/einvoice-export/`. In der PDF-Datei
+(`invoice-<Bestellnummer>-zugferd.pdf`) prüfen, dass der Kommentar am Ende der Rechnung
+wie gewünscht erscheint. Bei einer fehlerhaften Kommentar-Datei nennt die Ausgabe des
+Befehls `EINVOICING_VISIBLE_COMMENT_INVALID`.
+
 ## Hinweise
 
 - Kann die E-Rechnung nicht erzeugt werden, wird die Nachricht ohne Rechnungsanhang
@@ -154,3 +226,16 @@ die Ausgabe des Befehls `EINVOICING_FIELD_MAPPING_INVALID`.
   entfernen. Ohne sie erkennt die manuelle Erzeugung
   (`merconis:einvoice:export`) den Nachrichtentyp für Rechnungen nicht und kann die
   vergebene Rechnungsnummer nicht ermitteln.
+- Der sichtbare Teil der E-Rechnung folgt dem Layout der Standard-Rechnung von
+  Merconis. Anpassungen am bisherigen Rechnungsscript `dynamicAttachment_invoice_01.php`
+  werden nicht übernommen. Eigene Angaben lassen sich über die Kommentar-Datei ergänzen.
+- Das Hintergrundbild mit dem Briefkopf wird von
+  `files/merconisfiles/theme/dynamicAttachmentFiles/images/invoice_background_01.gif`
+  gelesen, wie bei der Standard-Rechnung. Ein eigenes Bild ist unter diesem Pfad
+  abzulegen. Fehlt das Bild, erscheint oben auf der Rechnung ein Textblock mit Name,
+  Anschrift und USt-IdNr. bzw. Steuernummer des Shops.
+- Verkauft der Shop an Geschäfts- und Privatkunden, wird empfohlen, Geschäftskunden nur
+  über eine Registrierung in einer Mitgliedergruppe mit Nettoausgabe zu bedienen.
+  Merconis unterscheidet Geschäfts- und Privatkunden bei der E-Rechnung nicht
+  automatisch; Preise und Steuer erscheinen im sichtbaren Teil so, wie die Bestellung
+  sie ausgibt (brutto oder netto).

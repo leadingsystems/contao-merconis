@@ -67,6 +67,9 @@ enum EInvoicingErrorCode: string
     // Mapping-Datei der Käuferdaten ist nicht auswertbar
     case FIELD_MAPPING_INVALID = 'EINVOICING_FIELD_MAPPING_INVALID';
 
+    // Kommentar-Datei des sichtbaren Teils ist nicht auswertbar
+    case VISIBLE_COMMENT_INVALID = 'EINVOICING_VISIBLE_COMMENT_INVALID';
+
     // Steuer der Bestellung lässt sich nicht je Steuerkategorie und Satz übernehmen
     case ORDER_TAX_MISSING = 'EINVOICING_ORDER_TAX_MISSING';
     case ORDER_TAX_AMBIGUOUS = 'EINVOICING_ORDER_TAX_AMBIGUOUS';
@@ -107,6 +110,7 @@ enum EInvoicingErrorCode: string
             self::MISSING_BT_153,
             self::SNAPSHOT_MISSING_BT_151 => ['lineId'],
             self::FIELD_MAPPING_INVALID => ['key'],
+            self::VISIBLE_COMMENT_INVALID => ['failureType', 'file'],
             self::ORDER_TAX_MISSING,
             self::ORDER_TAX_AMBIGUOUS => ['taxClassId'],
             self::TOTALS_MISMATCH => ['invoicedAmount', 'roundingAmount'],

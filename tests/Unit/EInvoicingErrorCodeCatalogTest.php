@@ -95,6 +95,21 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
     }
 
     #[DataProvider('languageProvider')]
+    public function testVisibleCommentInvalidHasADescriptionWithFileAndFailureType(string $language): void
+    {
+        $description = $this->loadDescriptionsByCode($language)[EInvoicingErrorCode::VISIBLE_COMMENT_INVALID->value];
+
+        self::assertFalse(EInvoicingErrorCode::VISIBLE_COMMENT_INVALID->hasOptionalParameters());
+        self::assertSame(['failureType', 'file'], EInvoicingErrorCode::VISIBLE_COMMENT_INVALID->parameterNames());
+        self::assertIsString($description);
+        self::assertSame(['failureType', 'file'], $this->extractPlaceholders($description));
+
+        foreach (['load_failed', 'not_callable', 'call_failed', 'result_not_string'] as $failureType) {
+            self::assertStringContainsString('(' . $failureType . ')', $description, $language);
+        }
+    }
+
+    #[DataProvider('languageProvider')]
     public function testOrderReconciliationCodesHaveDescriptionsWithTheirParameters(string $language): void
     {
         $descriptionsByCode = $this->loadDescriptionsByCode($language);

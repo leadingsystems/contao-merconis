@@ -21,6 +21,8 @@ final class BundleAutoloaderUsageTest extends TestCase
 
     private const EINVOICE_FIELD_MAPPING_EXAMPLE_RELATIVE_PATH = 'pcf-migrations/002-deploy-dynamic-attachment-einvoice-script/einvoicing-field-mapping.example.php';
 
+    private const EINVOICE_VISIBLE_COMMENT_EXAMPLE_RELATIVE_PATH = 'pcf-migrations/002-deploy-dynamic-attachment-einvoice-script/einvoicing-visible-comment.example.php';
+
     public function testSourceCodeDoesNotReferenceAutoloader(): void
     {
         $sourceFilePaths = $this->collectPhpFilePathsRecursively($this->getBundleRootPath() . '/src');
@@ -38,6 +40,7 @@ final class BundleAutoloaderUsageTest extends TestCase
         // bliebe das E-Rechnungs-Script ungeprüft.
         self::assertContains($bundleRootPath . '/' . self::EINVOICE_SCRIPT_RELATIVE_PATH, $migrationScriptPaths);
         self::assertContains($bundleRootPath . '/' . self::EINVOICE_FIELD_MAPPING_EXAMPLE_RELATIVE_PATH, $migrationScriptPaths);
+        self::assertContains($bundleRootPath . '/' . self::EINVOICE_VISIBLE_COMMENT_EXAMPLE_RELATIVE_PATH, $migrationScriptPaths);
         self::assertSame([], $this->findFilePathsReferencingAutoloader($migrationScriptPaths));
     }
 

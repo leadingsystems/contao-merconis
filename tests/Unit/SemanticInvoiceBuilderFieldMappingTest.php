@@ -231,20 +231,20 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
     /**
      * Leere Felder der abweichenden Lieferadresse übernehmen einzeln den Wert
      * der Rechnungsadresse; die übrigen Felder bleiben aus der Lieferadresse
-     * (Spec 27, Abschnitt 6.7).
+     * (Spec 27, Abschnitt 6.7). Der Name (BT-70) bleibt auch bei teilweise
+     * gefüllter Lieferadresse als Ganzes aus der Lieferadresse.
      *
      * @return iterable<string, array{0: list<string>, 1: array<string, string>}>
      */
     public static function emptyDeviantShippingFieldProvider(): iterable
     {
-        yield 'name (BT-70), first and last name empty' => [
-            ['firstname_alternative', 'lastname_alternative'],
-            ['name' => 'LS-Vorname LS-Nachname'],
-        ];
-        yield 'name (BT-70), only last name empty' => [['lastname_alternative'], ['name' => 'LS-Vorname-Versand LS-Nachname']];
         yield 'street (BT-75)' => [['street_alternative'], ['street' => 'LS-Strasse 123']];
         yield 'city (BT-77)' => [['city_alternative'], ['city' => 'LS-Stadt']];
         yield 'postal code (BT-78)' => [['postal_alternative'], ['postalCode' => '12345']];
+        yield 'street, city and postal code with only the first name filled' => [
+            ['lastname_alternative', 'street_alternative', 'city_alternative', 'postal_alternative'],
+            ['name' => 'LS-Vorname-Versand', 'street' => 'LS-Strasse 123', 'city' => 'LS-Stadt', 'postalCode' => '12345'],
+        ];
     }
 
     /**
@@ -280,16 +280,120 @@ final class SemanticInvoiceBuilderFieldMappingTest extends TestCase
         );
     }
 
-    public function testDeviantShippingCompanyIsTheShipToNameAndFallsBackToTheBillingCompany(): void
+    /**
+     * Name der Lieferanschrift (BT-70) bei abweichender Lieferadresse
+     * (Spec 27, Abschnitt 6.7). Die Rechnungsadresse hat jeweils eine Firma,
+     * damit ein Rückgriff auf sie im Ergebnis erkennbar ist.
+     *
+     * @return iterable<string, array{0: array<string, string>, 1: string}>
+     */
+    public static function deviantShipToNameProvider(): iterable
+    {
+        yield 'company, first and last name filled: company wins' => [
+            ['company_alternative' => 'Lieferfirma GmbH'],
+            'Lieferfirma GmbH',
+        ];
+        yield 'only company filled' => [
+            ['company_alternative' => 'Lieferfirma GmbH', 'firstname_alternative' => '', 'lastname_alternative' => ''],
+            'Lieferfirma GmbH',
+        ];
+        yield 'first and last name filled: billing company is not used' => [
+            [],
+            'LS-Vorname-Versand LS-Nachname-Versand',
+        ];
+        yield 'only last name filled: no first name from the billing address' => [
+            ['firstname_alternative' => ''],
+            'LS-Nachname-Versand',
+        ];
+        yield 'only first name filled: no last name from the billing address' => [
+            ['lastname_alternative' => ''],
+            'LS-Vorname-Versand',
+        ];
+        yield 'all three empty: billing company' => [
+            ['firstname_alternative' => '', 'lastname_alternative' => ''],
+            'Rechnungsfirma GmbH',
+        ];
+    }
+
+    /**
+     * @param array<string, string> $personalDataOverrides
+     */
+    #[DataProvider('deviantShipToNameProvider')]
+    public function testDeviantShipToNameIsTakenAsAWholeFromTheShippingAddress(
+        array $personalDataOverrides,
+        string $expectedShipToName,
+    ): void {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+        $orderData['customerData']['personalData']['company'] = 'Rechnungsfirma GmbH';
+        $orderData['customerData']['personalData'] = array_replace(
+            $orderData['customerData']['personalData'],
+            $personalDataOverrides
+        );
+
+        $invoice = $this->build($orderData, null);
+
+        self::assertSame($expectedShipToName, $invoice->shipTo['name']);
+        self::assertSame('Rechnungsfirma GmbH', $invoice->buyer['name']);
+    }
+
+    public function testEmptyDeviantShipToNameWithoutBillingCompanyTakesTheBillingPersonName(): void
     {
         $orderData = $this->loadOrderData('S4-EINV-002');
+        $orderData['customerData']['personalData']['firstname_alternative'] = '';
+        $orderData['customerData']['personalData']['lastname_alternative'] = '';
+
+        $invoice = $this->build($orderData, null);
+
+        self::assertSame('', $orderData['customerData']['personalData']['company']);
+        self::assertSame('LS-Vorname LS-Nachname', $invoice->shipTo['name']);
+        self::assertSame('LS-Strasse 123-Versand', $invoice->shipTo['street']);
+    }
+
+    public function testWithoutDeviantShippingAddressTheShipToNameIsTheBillingName(): void
+    {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+        $orderData['customerData']['personalData_originalOptionValues']['useDeviantShippingAddress'] = '';
+        $orderData['customerData']['personalData']['useDeviantShippingAddress'] = '';
+        $orderData['customerData']['personalData']['company_alternative'] = 'Lieferfirma GmbH';
+
+        self::assertSame('LS-Vorname LS-Nachname', $this->build($orderData, null)->shipTo['name']);
+
         $orderData['customerData']['personalData']['company'] = 'Rechnungsfirma GmbH';
 
         self::assertSame('Rechnungsfirma GmbH', $this->build($orderData, null)->shipTo['name']);
+    }
 
-        $orderData['customerData']['personalData']['company_alternative'] = 'Lieferfirma GmbH';
+    public function testMappedAlternativeNameKeysDetermineTheDeviantShipToName(): void
+    {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+        $orderData['customerData']['personalData']['liefername'] = 'Lager-Nachname';
 
-        self::assertSame('Lieferfirma GmbH', $this->build($orderData, null)->shipTo['name']);
+        $invoice = $this->build($orderData, [
+            'firstname_alternative' => 'liefervorname',
+            'lastname_alternative' => 'liefername',
+        ]);
+
+        self::assertSame('Lager-Nachname', $invoice->shipTo['name']);
+
+        $orderData['customerData']['personalData']['lieferfirma'] = 'Lieferfirma GmbH';
+
+        self::assertSame(
+            'Lieferfirma GmbH',
+            $this->build($orderData, ['company_alternative' => 'lieferfirma'])->shipTo['name']
+        );
+    }
+
+    public function testMappedAlternativeNameKeysWithoutValuesTakeTheBillingName(): void
+    {
+        $orderData = $this->loadOrderData('S4-EINV-002');
+
+        $invoice = $this->build($orderData, [
+            'firstname_alternative' => 'liefervorname',
+            'lastname_alternative' => 'liefername',
+        ]);
+
+        self::assertSame('LS-Vorname-Versand', $orderData['customerData']['personalData']['firstname_alternative']);
+        self::assertSame('LS-Vorname LS-Nachname', $invoice->shipTo['name']);
     }
 
     public function testEmptyDeviantAddressLine2IsOmittedEvenIfTheBillingAddressLine2IsFilled(): void

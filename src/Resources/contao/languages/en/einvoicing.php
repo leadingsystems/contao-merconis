@@ -2515,6 +2515,13 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'regenerationWithInvoiceNumber' => 'Please correct the order or configuration data and then regenerate the e-invoice manually with this invoice number: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="{invoiceNumber}"',
         'regenerationWithoutInvoiceNumber' => 'No invoice number was assigned during message dispatch (e.g. because the counter of the message type is disabled). Please correct the order or configuration data and then regenerate the e-invoice manually. You must specify an invoice number for this: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="<invoice number>"',
       ),
+      'einvoicingVisiblePart' => 
+      array (
+        'paymentTermsNote' => 'Payment terms: {termsNote}',
+        'paymentDueDate' => 'Due date: {dueDate}',
+        'sellerVatId' => 'VAT ID: {vatId}',
+        'sellerTaxNumber' => 'Tax number: {taxNumber}',
+      ),
       'einvoicingFailureReasons' => 
       array (
         'EINVOICING_ORDER_NUMBER_MISSING' => 'The order number is missing.',
@@ -2568,6 +2575,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
           'withoutParameters' => 'The buyer data mapping file (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) cannot be evaluated. It must be includable without errors and return an array.',
           'withParameters' => 'The buyer data mapping file (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) contains an unknown key or an invalid value at key "{key}". Allowed are the keys of the standard mapping with a form field name or a non-empty list of form field names; null only for optional keys.',
         ),
+        'EINVOICING_VISIBLE_COMMENT_INVALID' => 'The comment file for the visible part of the e-invoice ({file}) cannot be evaluated (failure type: {failureType}). The file must be includable without errors (load_failed) and return a function (not_callable). The function must run without an exception or error (call_failed) and return a string (result_not_string).',
         'EINVOICING_ORDER_TAX_MISSING' => 'The order contains no tax amount for the tax class with ID {taxClassId}. The VAT can therefore not be taken from the order.',
         'EINVOICING_ORDER_TAX_AMBIGUOUS' => 'In the order, the tax class with ID {taxClassId} applies to line items or charges with different VAT categories or rates. Its tax amount can therefore not be assigned to a single VAT breakdown.',
         'EINVOICING_UNSUPPORTED_COUPON' => 'The order contains a redeemed coupon. No e-invoice is generated for orders with coupons. Please create the invoice for this order outside the e-invoice.',

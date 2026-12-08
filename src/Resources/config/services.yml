@@ -68,7 +68,12 @@ services:
   LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver:
     arguments:
       $projectDir: '%kernel.project_dir%'
-  LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingVisibleCommentResolver:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoicePartRenderer:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator:
     arguments:

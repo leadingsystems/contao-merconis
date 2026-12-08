@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
+require_once __DIR__ . '/../Support/EInvoicingVisiblePartTestSupport.php';
+
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Doctrine\DBAL\Connection;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationException;
@@ -14,10 +16,10 @@ use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResol
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingVisiblePartTestSupport;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -166,9 +168,9 @@ final class EInvoicingGenerationFailureCodesTest extends TestCase
             new SemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
-                new VisibleInvoiceHtmlRenderer(),
                 new ZugferdHybridPdfGenerator($this->projectDir)
             ),
+            EInvoicingVisiblePartTestSupport::createRenderer($framework, $this->projectDir),
             new SepaMandateFallbackResolver(
                 $connection,
                 new NullLogger(),

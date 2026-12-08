@@ -73,6 +73,25 @@ final class EInvoicingFixtureLoader
         return [$orderSnapshot, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping];
     }
 
+    /**
+     * Rückverfolgungs-Metadaten `_meta` der `konfiguration.json`, darunter
+     * `orderNr` (Bestellung, aus der Ebene 2 und das Referenz-XML stammen).
+     *
+     * @return array<string, mixed>
+     */
+    public static function loadFixtureMeta(string $fixtureId): array
+    {
+        /** @var array<string, mixed> $configuration */
+        $configuration = json_decode(
+            (string) file_get_contents(self::fixtureBasePath($fixtureId) . '/konfiguration.json'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        return is_array($configuration['_meta'] ?? null) ? $configuration['_meta'] : [];
+    }
+
     public static function loadReferenceXml(string $fixtureId): string
     {
         $fixtureBasePath = self::fixtureBasePath($fixtureId);

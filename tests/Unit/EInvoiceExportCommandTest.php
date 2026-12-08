@@ -91,7 +91,7 @@ final class EInvoiceExportCommandTest extends TestCase
         $documentGenerator
             ->expects(self::once())
             ->method('generateForOrderNumber')
-            ->with('ORDER-1001', 'ORDER-1001', null, null, EInvoicingEntryPoint::MANUAL_GENERATION)
+            ->with('ORDER-1001', 'ORDER-1001', null, EInvoicingEntryPoint::MANUAL_GENERATION)
             ->willReturn(new GeneratedZugferdDocument(
                 'invoice-ORDER-1001-zugferd.pdf',
                 '<xml>payload</xml>',
@@ -572,7 +572,7 @@ final class EInvoiceExportCommandTest extends TestCase
         $documentGenerator
             ->expects(self::once())
             ->method('generateForOrderNumber')
-            ->with($invoiceNumberResolution->orderNumber, $expectedInvoiceNumber, null, null, EInvoicingEntryPoint::MANUAL_GENERATION)
+            ->with($invoiceNumberResolution->orderNumber, $expectedInvoiceNumber, null, EInvoicingEntryPoint::MANUAL_GENERATION)
             ->willReturn(new GeneratedZugferdDocument(
                 'invoice-' . $expectedInvoiceNumber . '-zugferd.pdf',
                 '<xml>payload</xml>',
@@ -611,7 +611,7 @@ final class EInvoiceExportCommandTest extends TestCase
         $documentGenerator
             ->expects(self::once())
             ->method('generateForOrderNumber')
-            ->with('ORDER-404', 'INV-404', null, null, EInvoicingEntryPoint::MANUAL_GENERATION)
+            ->with('ORDER-404', 'INV-404', null, EInvoicingEntryPoint::MANUAL_GENERATION)
             ->willThrowException($generationFailure);
 
         $failureReporter = $this->createRecordingFailureReporter($contextOrderId);

@@ -2515,6 +2515,13 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'regenerationWithInvoiceNumber' => 'Bitte korrigieren Sie die Bestell- oder Konfigurationsdaten und erzeugen Sie die E-Rechnung anschließend manuell mit dieser Rechnungsnummer neu: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="{invoiceNumber}"',
         'regenerationWithoutInvoiceNumber' => 'Beim Nachrichtenversand wurde keine Rechnungsnummer vergeben (z. B. weil der Zähler des Nachrichtentyps deaktiviert ist). Bitte korrigieren Sie die Bestell- oder Konfigurationsdaten und erzeugen Sie die E-Rechnung anschließend manuell neu. Dabei ist eine Rechnungsnummer anzugeben: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="<Rechnungsnummer>"',
       ),
+      'einvoicingVisiblePart' => 
+      array (
+        'paymentTermsNote' => 'Zahlungsbedingung: {termsNote}',
+        'paymentDueDate' => 'Fällig am: {dueDate}',
+        'sellerVatId' => 'USt-IdNr.: {vatId}',
+        'sellerTaxNumber' => 'Steuernummer: {taxNumber}',
+      ),
       'einvoicingFailureReasons' => 
       array (
         'EINVOICING_ORDER_NUMBER_MISSING' => 'Die Bestellnummer fehlt.',
@@ -2568,6 +2575,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
           'withoutParameters' => 'Die Mapping-Datei für die Käuferdaten (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) kann nicht ausgewertet werden. Sie muss fehlerfrei einbindbar sein und ein Array zurückgeben.',
           'withParameters' => 'Die Mapping-Datei für die Käuferdaten (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) enthält beim Schlüssel "{key}" einen unbekannten Schlüssel oder einen ungültigen Wert. Erlaubt sind die Schlüssel des Standardmappings mit einem Formularfeldnamen oder einer nicht leeren Liste von Formularfeldnamen; null nur bei optionalen Schlüsseln.',
         ),
+        'EINVOICING_VISIBLE_COMMENT_INVALID' => 'Die Kommentar-Datei für den sichtbaren Teil der E-Rechnung ({file}) kann nicht ausgewertet werden (Fehlerart: {failureType}). Die Datei muss fehlerfrei einbindbar sein (load_failed) und eine Funktion zurückgeben (not_callable). Die Funktion muss ohne Ausnahme oder Fehler ausführbar sein (call_failed) und einen Text zurückgeben (result_not_string).',
         'EINVOICING_ORDER_TAX_MISSING' => 'In der Bestellung ist für die Steuerklasse mit der ID {taxClassId} kein Steuerbetrag gespeichert. Die Umsatzsteuer kann deshalb nicht aus der Bestellung übernommen werden.',
         'EINVOICING_ORDER_TAX_AMBIGUOUS' => 'Die Steuerklasse mit der ID {taxClassId} gilt in der Bestellung für Positionen oder Zuschläge mit unterschiedlicher Steuerkategorie oder unterschiedlichem Steuersatz. Ihr Steuerbetrag lässt sich deshalb keiner Steueraufschlüsselung eindeutig zuordnen.',
         'EINVOICING_UNSUPPORTED_COUPON' => 'Die Bestellung enthält einen eingelösten Gutschein. Für Bestellungen mit Gutschein wird keine E-Rechnung erzeugt. Bitte erstellen Sie die Rechnung für diese Bestellung außerhalb der E-Rechnung.',
