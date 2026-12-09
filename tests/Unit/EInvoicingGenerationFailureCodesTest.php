@@ -3,22 +3,30 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\Tests\Unit;
 
+require_once __DIR__ . '/../Support/EInvoicingTestServices.php';
+
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Doctrine\DBAL\Connection;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
+use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedZugferdDocument;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator;
-use LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 final class EInvoicingGenerationFailureCodesTest extends TestCase
 {
+    use EInvoicingTestServices;
+
     private string $projectDir;
 
     protected function setUp(): void
@@ -154,15 +162,23 @@ final class EInvoicingGenerationFailureCodesTest extends TestCase
 
     private function createDocumentGenerator(Connection $connection): OrderEInvoicingDocumentGenerator
     {
+        $framework = $this->createMock(ContaoFramework::class);
+
         return new OrderEInvoicingDocumentGenerator(
-            $this->createMock(ContaoFramework::class),
+            $framework,
             $connection,
-            new SemanticInvoiceBuilder(),
+            $this->createSemanticInvoiceBuilder(),
             new ZugferdDocumentGenerator(
                 new ZugferdXmlGenerator(),
                 new VisibleInvoiceHtmlRenderer(),
                 new ZugferdHybridPdfGenerator($this->projectDir)
-            )
+            ),
+            new SepaMandateFallbackResolver(
+                $connection,
+                new NullLogger(),
+                new EInvoicingFailureReasonFormatter($framework)
+            ),
+            new EInvoicingFieldMappingResolver($this->projectDir)
         );
     }
 

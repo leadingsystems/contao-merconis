@@ -41,21 +41,51 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         0 => 'Electronic address scheme',
         1 => 'Please enter the matching EAS code here, e.g. EM, 0204 or 0088.',
       ),
-      'ls_shop_einvoicingSellerIban' => 
-      array (
-        0 => 'IBAN',
-        1 => 'Please optionally enter the seller IBAN for payment information in the e-invoice here.',
-      ),
-      'ls_shop_einvoicingSellerBic' => 
-      array (
-        0 => 'BIC',
-        1 => 'Please optionally enter the seller BIC for payment information in the e-invoice here.',
-      ),
       'ls_shop_einvoicingSellerCreditorId' => 
       array (
         0 => 'Creditor identifier',
         1 => 'Please optionally enter the seller SEPA creditor identifier for direct debit cases here.',
       ),
+      'ls_shop_einvoicingSellerAccounts' => [
+        0 => 'Seller accounts',
+        1 => 'Please enter the seller\'s bank accounts here, one account per row: IBAN (required), BIC and account holder (optional). IBAN and BIC are checked when saving and stored without spaces in capital letters. The order applies to the e-invoice and to the standard PDF invoice. For the payment means codes 30, 58 and 42 the e-invoice contains all accounts; codes 30 and 58 require at least one account.',
+      ],
+      'einvoicingSellerAccountColumns' => [
+        'iban' => 'IBAN',
+        'bic' => 'BIC',
+        'accountName' => 'Account holder',
+      ],
+      'ls_shop_einvoicingSellerIdentifier' => [
+        0 => 'Supplier number',
+        1 => 'Optionally enter a supplier number that appears on every e-invoice and on the standard PDF invoice as your company\'s identifier (BT-29). This only makes sense if all your buyers know your company by the same number. A number per customer is not possible. Empty means: no supplier number.',
+      ],
+      'ls_shop_einvoicingRemittanceTemplate' => [
+        0 => 'Template for the remittance information',
+        1 => 'Please define the remittance information (BT-83) of the e-invoice here. Allowed placeholders: {invoiceNumber} (invoice number) and {customerNumber} (customer number). An empty placeholder is omitted; if the remittance information is empty afterwards, the invoice number is used.',
+      ],
+      'ls_shop_einvoicingPaidStatusDimension' => [
+        0 => 'Status dimension "paid"',
+        1 => 'Please optionally select the status dimension whose values mark an order as paid. Without a definition, every invoice is treated as open.',
+        'blankOption' => 'no definition',
+        'options' => [
+          '1' => 'Status 1',
+          '2' => 'Status 2',
+          '3' => 'Status 3',
+          '4' => 'Status 4',
+          '5' => 'Status 5',
+        ],
+      ],
+      'ls_shop_einvoicingPaidStatusValues' => [
+        0 => 'Status values "paid"',
+        1 => 'Select one or more values of the selected status dimension. Set one of these values only after the receipt of payment has been verified; the e-invoice then shows the invoice as paid.',
+      ],
+      'einvoicingSettingsErrors' => [
+        'sellerAccountsUnreadable' => 'The seller accounts could not be read. Please enter the accounts again.',
+        'sellerAccountWithoutIban' => 'Row {row}: Please enter an IBAN. BIC and account holder are only possible together with an IBAN.',
+        'sellerAccountInvalidIban' => 'Row {row}: The IBAN {iban} is invalid (format or check digits).',
+        'sellerAccountInvalidBic' => 'Row {row}: The BIC {bic} is invalid. A BIC has 8 or 11 characters.',
+        'remittanceTemplateUnknownPlaceholder' => 'The template contains unknown placeholders: {placeholders}. Allowed are {invoiceNumber} and {customerNumber}.',
+      ],
     ),
     'ls_shop_einvoicingSellerElectronicAddressSchemeRef' => 
     array (
@@ -180,23 +210,6 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       ),
     ),
   ),
-  'tl_member_group' => 
-  array (
-    'lsShopEinvoicing_legend' => 'E-Invoicing',
-    'ls_contao-merconis' => 
-    array (
-      'lsShopEinvoicingPaymentTermsDays' => 
-      array (
-        0 => 'Payment terms (days)',
-        1 => 'Please optionally enter a group-specific payment terms override here.',
-      ),
-      'lsShopEinvoicingPaymentTermsNote' => 
-      array (
-        0 => 'Payment terms note',
-        1 => 'Please optionally enter a group-specific payment terms note override here.',
-      ),
-    ),
-  ),
   'tl_ls_shop_payment_methods' => 
   array (
     'lsShopEinvoicing_legend' => 'E-Invoicing',
@@ -210,13 +223,15 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       'einvoicingPaymentTermsDays' => 
       array (
         0 => 'Payment terms (days)',
-        1 => 'Please optionally enter the number of days until due date for this payment method here.',
+        1 => 'Please enter the number of days until due date for this payment method here. 0 means due immediately.',
       ),
       'einvoicingPaymentTermsNote' => 
       array (
         0 => 'Payment terms note',
-        1 => 'Please optionally enter the payment terms note for this payment method here.',
+        1 => 'Please always maintain the payment terms of this payment method here (BT-20). For payment methods that are paid before the invoice is issued, phrase a reservation (e.g. "The invoice amount is settled via PayPal. Once the payment has been completed, no further payment is required.") and leave the payment terms at 0 days.',
       ),
+      'additionalInfoLabel' => 'Additional information',
+      'additionalInfoExplanation' => 'Appears on the standard PDF invoice. Please do not enter any information on payment terms, due date or bank details here; these come from the e-invoicing fields of this payment method and from the seller accounts in the basic settings.',
     ),
     'einvoicingPaymentMeansCodeRef' => 
     array (
@@ -2520,17 +2535,49 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
   array (
     'ls_contao-merconis' => 
     array (
+      'einvoicingPaidInvoiceNote' => 'The invoice amount has already been paid.',
+      'einvoicingStandardInvoice' => 
+      array (
+        'deliveryDate' => 'Delivery date',
+        'sellerIdentifier' => 'Supplier no.',
+        'prepaidAmount' => 'Already paid',
+        'duePayableAmount' => 'Amount due',
+        'dueDate' => 'Due date',
+        'sellerAccounts' => 'Bank details',
+        'iban' => 'IBAN',
+        'bic' => 'BIC',
+        'accountName' => 'Account holder',
+        'remittanceInformation' => 'Payment reference',
+      ),
       'einvoicingMerchantNotification' => 
       array (
-        'subject' => 'E-invoice generation failed for order {orderNumber}',
-        'introduction' => 'The e-invoice could not be generated during message dispatch. The message was sent without the invoice attachment.',
+        'subject' => 'Error in the e-invoice message dispatch for order {orderNumber}',
+        'introduction' => 'An error occurred in an invoice message during message dispatch.',
         'orderNumber' => 'Order number: {orderNumber}',
         'messageType' => 'Message type: {messageTypeTitle} ({messageTypeId})',
         'messageTypeUnknown' => 'Message type: could not be determined',
         'invoiceNumber' => 'Invoice number: {invoiceNumber}',
+        'invoiceNumberUnused' => 'Invoice number: {invoiceNumber} (not used; gap in the number sequence)',
+        'outcome' => 'Outcome: {outcome}',
+        'outcomes' => 
+        array (
+          'sent' => 'sent',
+          'heldBack' => 'held back',
+          'sentWithoutInvoiceAttachments' => 'sent without invoice attachments',
+          'notDelivered' => 'not delivered',
+        ),
         'failureReasons' => 'Failure reasons:',
-        'regenerationWithInvoiceNumber' => 'Please correct the order or configuration data and then regenerate the e-invoice manually with this invoice number: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="{invoiceNumber}"',
-        'regenerationWithoutInvoiceNumber' => 'No invoice number was assigned during message dispatch (e.g. because the counter of the message type is disabled). Please correct the order or configuration data and then regenerate the e-invoice manually. You must specify an invoice number for this: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="<invoice number>"',
+        'retryWithRetainableTrigger' => 'How to catch up: Please correct the error and trigger the dispatch again, depending on the trigger via the button in the order overview, by saving the order again or with the next run of the scheduled task.',
+        'regenerationWithInvoiceNumber' => 'How to catch up: Please correct the error and then generate the e-invoice manually with the assigned invoice number. You deliver the file to the customer yourself: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="{invoiceNumber}"',
+        'regenerationWithoutInvoiceNumber' => 'How to catch up: No invoice number was assigned during message dispatch (e.g. because the counter of the message type is disabled). Please correct the error and then generate the e-invoice manually; you must specify an invoice number for this. You deliver the file to the customer yourself: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="<invoice number>"',
+        'deliveryDateHint' => 'Note on the delivery date: If the invoice is not issued in the calendar month of the supply, enter the delivery date on the order before generating the invoice (field "Delivery date (BT-72)"). Without an entry, the invoice date is used as the delivery date.',
+      ),
+      'einvoicingBackendFeedback' => 
+      array (
+        'headlineHeldBack' => 'Order {orderNumber}: The message type {messageType} was held back and not sent.',
+        'headlineNotDelivered' => 'Order {orderNumber}: The message type {messageType} could not be delivered.',
+        'headlinePartlyDelivered' => 'Order {orderNumber}: The message type {messageType} could not be delivered to all recipients.',
+        'deliveryFailure' => 'The message could not be delivered: {message}',
       ),
       'einvoicingFailureReasons' => 
       array (
@@ -2542,6 +2589,8 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_OUTPUT_DIRECTORY_MISSING' => 'The target directory for the e-invoice files is not specified.',
         'EINVOICING_OUTPUT_DIRECTORY_NOT_CREATABLE' => 'The target directory "{directory}" could not be created.',
         'EINVOICING_OUTPUT_FILE_NOT_WRITABLE' => 'The file "{file}" could not be written.',
+        'EINVOICING_INVALID_OUTPUT_FORMAT' => 'The output format "{outputFormat}" is invalid. Allowed are "hybrid" and "xml" in the flexible parameter "einvoicingOutputFormat" of the message model, and "hybrid", "xml" and "both" in the option --format of the console command.',
+        'EINVOICING_ALREADY_ISSUED' => 'An e-invoice has already been sent for this order: {paths}. The stored file serves as the duplicate. No further e-invoice is generated, neither with a different invoice number nor without an invoice number.',
         'EINVOICING_MISSING_BT_1' => 'The invoice number (BT-1) is missing.',
         'EINVOICING_MISSING_BT_5' => 'The currency code (BT-5) is missing.',
         'EINVOICING_MISSING_BT_27' => 'The seller name (BT-27) is missing.',
@@ -2561,12 +2610,12 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_MISSING_BT_80' => 'The delivery country code (BT-80) is missing.',
         'EINVOICING_MISSING_BT_81' => 'The payment means code (BT-81) is missing.',
         'EINVOICING_INVALID_BT_81' => 'The payment means code "{paymentMeansCode}" (BT-81) is not a valid code.',
-        'EINVOICING_MISSING_BT_84' => 'Payment means code {paymentMeansCode} requires the seller IBAN (BT-84).',
-        'EINVOICING_MISSING_BT_87' => 'Payment means code {paymentMeansCode} is not supported because it requires the card number (BT-87), which is not available in Merconis.',
+        'EINVOICING_UNSUPPORTED_BT_81' => 'Payment means code {paymentMeansCode} is not supported because it requires the card number (BT-87), which is not available in Merconis. If card payments are processed by an online payment service provider, select payment means code 68 for the payment method. The change only applies to new orders; existing orders keep the stored code.',
+        'EINVOICING_MISSING_BT_84' => 'Payment means code {paymentMeansCode} requires at least one seller account with an IBAN (BT-84). Please enter the seller accounts in the basic settings.',
         'EINVOICING_MISSING_BT_89' => 'Payment means code {paymentMeansCode} requires the mandate reference (BT-89).',
         'EINVOICING_MISSING_BT_90' => 'Payment means code {paymentMeansCode} requires the creditor identifier (BT-90).',
         'EINVOICING_MISSING_BT_91' => 'Payment means code {paymentMeansCode} requires the buyer IBAN (BT-91).',
-        'EINVOICING_MISSING_BT_103' => 'The tax assignment with the VAT rate (BT-103) is missing for the document level charge "{chargeReason}".',
+        'EINVOICING_MISSING_BT_103' => 'The VAT rate (BT-103) is missing for the charge "{chargeReason}".',
         'EINVOICING_MISSING_BT_129' => 'The invoiced quantity (BT-129) of line item {lineId} is missing.',
         'EINVOICING_INVALID_BT_129' => 'The invoiced quantity (BT-129) of line item {lineId} must be greater than zero.',
         'EINVOICING_MISSING_BT_146' => 'The item price (BT-146) of line item {lineId} is missing.',
@@ -2578,8 +2627,21 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_SNAPSHOT_MISSING_VAT_EXEMPTION_STATUS' => 'The checkout snapshot of the VAT exemption status is missing.',
         'EINVOICING_SNAPSHOT_INVALID_VAT_EXEMPTION_STATUS' => 'The checkout snapshot of the VAT exemption status is invalid.',
         'EINVOICING_SNAPSHOT_MISSING_BT_81' => 'The checkout snapshot of the payment means code (BT-81) is missing.',
-        'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'The checkout snapshot of the VAT category (BT-102) is missing for the document level charge "{chargeReason}".',
+        'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'The checkout snapshot of the VAT category (BT-102) is missing for the charge "{chargeReason}".',
         'EINVOICING_SNAPSHOT_MISSING_BT_151' => 'The checkout snapshot of the VAT category (BT-151) of line item {lineId} is missing.',
+        'EINVOICING_FIELD_MAPPING_INVALID' => 
+        array (
+          'withoutParameters' => 'The buyer data mapping file (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) cannot be evaluated. It must be includable without errors and return an array.',
+          'withParameters' => 'The buyer data mapping file (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) contains an unknown key or an invalid value at key "{key}". Allowed are the keys of the standard mapping with a form field name or a non-empty list of form field names; null only for optional keys.',
+        ),
+        'EINVOICING_ORDER_TAX_MISSING' => 'The order contains no tax amount for the tax class with ID {taxClassId}. The VAT can therefore not be taken from the order.',
+        'EINVOICING_ORDER_TAX_AMBIGUOUS' => 'In the order, the tax class with ID {taxClassId} applies to line items or charges with different VAT categories or rates. Its tax amount can therefore not be assigned to a single VAT breakdown.',
+        'EINVOICING_UNSUPPORTED_COUPON' => 'The order contains a redeemed coupon. No e-invoice is generated for orders with coupons. Please create the invoice for this order outside the e-invoice.',
+        'EINVOICING_TOTALS_MISMATCH' => 'The e-invoice deviates by {roundingAmount} from the invoiced amount of the order ({invoicedAmount}). A rounding difference of at most 0.01 per line item and charge is allowed.',
+        'EINVOICING_ATTACHMENT_NO_FILE' => 'The dynamic attachment "{scriptFile}" did not deliver a file. The invoice attachments of a message are only sent together.',
+        'EINVOICING_ATTACHMENT_RECORD_NOT_USED' => 'The script "{scriptFile}" did not retrieve the invoice record of the dispatch. In an invoice message, every dynamic attachment must declare itself as an invoice attachment and retrieve the invoice record; scripts that have not been converted must be converted as described in the delivery documentation.',
+        'EINVOICING_ATTACHMENT_RECORD_MISMATCH' => 'The invoice attachments of the message are based on different invoice records. Every script must use the invoice record of the dispatch instead of determining its own.',
+        'EINVOICING_MESSAGE_DELIVERY_FAILED' => 'No message model of the invoice message could be delivered: {message}',
         'EINVOICING_RUNTIME_ERROR' => 
         array (
           'withoutParameters' => 'An unexpected error occurred during e-invoice generation.',

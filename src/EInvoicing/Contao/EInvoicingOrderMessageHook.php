@@ -4,12 +4,14 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 
 use Contao\Config;
-use Contao\Database;
 use Contao\Date;
-use DateInterval;
 use DateTimeImmutable;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatchContext;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\PaymentTerms;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\PaymentAndHeaderDataResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\LocalizedFieldValueResolver;
+use Psr\Clock\ClockInterface;
 
 /**
  * Als öffentlicher Service registriert, damit `System::importStatic()` die
@@ -18,15 +20,32 @@ use LeadingSystems\MerconisBundle\EInvoicing\Support\LocalizedFieldValueResolver
  */
 final class EInvoicingOrderMessageHook
 {
+    private const HTML_CONTENT_FIELD = 'content_html';
+
+    private const RAWTEXT_CONTENT_FIELD = 'content_rawtext';
+
     public function __construct(
         private readonly EInvoicingMessageTypeContext $messageTypeContext,
+        private readonly PaymentAndHeaderDataResolver $paymentAndHeaderDataResolver,
+        private readonly ClockInterface $clock,
+        private readonly InvoiceMessageDispatchContext $dispatchContext,
     ) {
     }
 
     /**
      * Hinterlegt den Nachrichtentyp für den Fehler-Reporter und ersetzt
      * E-Invoicing-Platzhalter, bevor die Merconis-Wildcards für Betreff und
-     * Nachrichtentexte ausgewertet werden.
+     * Nachrichtentexte ausgewertet werden. Die Zahlungskonditionen stammen
+     * aus `PaymentAndHeaderDataResolver`, in der Sprache der Nachricht. In
+     * einer Rechnungsnachricht ist das Bezugsdatum das Rechnungsdatum des
+     * Versandkontexts und der Status "bezahlt" der seines
+     * Rechnungsdatensatzes, sonst der Versandtag und der Status der
+     * übergebenen Bestellung (`spec/product/27-e-invoicing.md`,
+     * Abschnitt 6.2). Bei einer als bezahlt geltenden Rechnung sind
+     * Zahlungsziel und Fälligkeitsdatum leer und der Text ist der feste Text
+     * (Abschnitt 6.12). Die Werte sind dekodierter Text; der HTML-Body
+     * erhält sie HTML-maskiert, der Plaintext-Body mit maskiertem `<` und der
+     * Betreff unverändert.
      *
      * @param array<string, mixed> $messageModel
      * @param array<string, mixed> $order
@@ -40,37 +59,60 @@ final class EInvoicingOrderMessageHook
             $this->optionalPositiveInt($messageModel['pid'] ?? null)
         );
 
-        $paymentMethod = $this->resolvePaymentMethod($order);
-        $memberGroup = $this->resolveMemberGroup($order);
-
-        $language = $this->resolveLanguage($messageModel, $order);
-        $termsDays = $this->optionalString($memberGroup['lsShopEinvoicingPaymentTermsDays'] ?? null)
-            ?? $this->optionalString($paymentMethod['einvoicingPaymentTermsDays'] ?? null);
-        $termsNote = LocalizedFieldValueResolver::resolve($memberGroup, 'lsShopEinvoicingPaymentTermsNote', $language)
-            ?? LocalizedFieldValueResolver::resolve($paymentMethod, 'einvoicingPaymentTermsNote', $language)
-            ?? '';
-        $dueDate = $this->formatDueDate($termsDays);
-
         if (!isset($messageModel['multilanguage']) || !is_array($messageModel['multilanguage'])) {
             return $messageModel;
         }
 
-        foreach (['subject', 'content_html', 'content_rawtext'] as $field) {
+        $paymentTerms = $this->resolvePaymentTerms($messageModel, $order);
+        $replacements = [
+            'einvoicingPaymentTermsDays' => $paymentTerms->termsDays === null ? '' : (string) $paymentTerms->termsDays,
+            'einvoicingPaymentTermsNote' => $paymentTerms->termsNote ?? '',
+            'einvoicingPaymentDueDate' => $paymentTerms->dueDate === null ? '' : $this->formatDueDate($paymentTerms->dueDate),
+        ];
+
+        foreach (['subject', self::HTML_CONTENT_FIELD, self::RAWTEXT_CONTENT_FIELD] as $field) {
             if (!array_key_exists($field, $messageModel['multilanguage'])) {
                 continue;
             }
 
             $messageModel['multilanguage'][$field] = $this->replacePlaceholders(
                 $messageModel['multilanguage'][$field],
-                [
-                    'einvoicingPaymentTermsDays' => $termsDays ?? '',
-                    'einvoicingPaymentTermsNote' => $termsNote,
-                    'einvoicingPaymentDueDate' => $dueDate,
-                ]
+                match ($field) {
+                    self::HTML_CONTENT_FIELD => $this->escapeForHtml($replacements),
+                    self::RAWTEXT_CONTENT_FIELD => $this->escapeForRawtextTemplate($replacements),
+                    default => $replacements,
+                }
             );
         }
 
         return $messageModel;
+    }
+
+    /**
+     * @param array<string, mixed> $messageModel
+     * @param array<string, mixed> $order
+     */
+    private function resolvePaymentTerms(array $messageModel, array $order): PaymentTerms
+    {
+        $language = $this->resolveLanguage($messageModel, $order);
+        $dispatch = $this->dispatchContext->getActiveDispatchForOrder($this->optionalPositiveInt($order['id'] ?? null) ?? 0);
+
+        if ($dispatch === null || $dispatch->messageTypeId !== $this->optionalPositiveInt($messageModel['pid'] ?? null)) {
+            return $this->paymentAndHeaderDataResolver->resolvePaymentTerms($order, $this->clock->now(), $language);
+        }
+
+        $invoiceRecord = $dispatch->getInvoiceRecord();
+
+        if ($invoiceRecord === null) {
+            return $this->paymentAndHeaderDataResolver->resolvePaymentTerms($order, $dispatch->invoiceDate, $language);
+        }
+
+        return $this->paymentAndHeaderDataResolver->resolvePaymentTermsWithPaidStatus(
+            $order,
+            $dispatch->invoiceDate,
+            $language,
+            (bool) $invoiceRecord->payment['paid']
+        );
     }
 
     /**
@@ -94,13 +136,8 @@ final class EInvoicingOrderMessageHook
         return 'en';
     }
 
-    private function formatDueDate(?string $termsDays): string
+    private function formatDueDate(DateTimeImmutable $dueDate): string
     {
-        if ($termsDays === null) {
-            return '';
-        }
-
-        $dueDate = (new DateTimeImmutable('now'))->add(new DateInterval('P' . (int) $termsDays . 'D'));
         $dateFormat = (string) Config::get('dateFormat');
 
         if ($dateFormat === '') {
@@ -118,9 +155,9 @@ final class EInvoicingOrderMessageHook
         $text = is_scalar($value) ? (string) $value : '';
 
         foreach ($replacements as $placeholder => $replacement) {
-            $text = preg_replace(
+            $text = preg_replace_callback(
                 '/(&#35;&#35;' . preg_quote($placeholder, '/') . '&#35;&#35;)|(##' . preg_quote($placeholder, '/') . '##)/siU',
-                $replacement,
+                static fn (): string => $replacement,
                 $text
             ) ?? $text;
         }
@@ -129,54 +166,34 @@ final class EInvoicingOrderMessageHook
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private function loadRecordById(string $table, int $id): array
-    {
-        if ($id <= 0) {
-            return [];
-        }
-
-        $record = Database::getInstance()
-            ->prepare(sprintf('SELECT * FROM `%s` WHERE `id` = ?', $table))
-            ->limit(1)
-            ->execute($id)
-            ->row();
-
-        return is_array($record) ? $record : [];
-    }
-
-    /**
-     * @param array<string, mixed> $order
+     * `ENT_HTML401`, weil nicht jeder Mail-Client `&apos;` darstellt.
      *
-     * @return array<string, mixed>
+     * @param array<string, string> $replacements
+     *
+     * @return array<string, string>
      */
-    private function resolvePaymentMethod(array $order): array
+    private function escapeForHtml(array $replacements): array
     {
-        if (isset($order['paymentMethod']) && is_array($order['paymentMethod'])) {
-            return $order['paymentMethod'];
-        }
-
-        return $this->loadRecordById(
-            'tl_ls_shop_payment_methods',
-            (int) ($order['paymentMethod_id'] ?? 0)
+        return array_map(
+            static fn (string $replacement): string => htmlspecialchars($replacement, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401, 'UTF-8'),
+            $replacements
         );
     }
 
     /**
-     * @param array<string, mixed> $order
+     * Das Rawtext-Template wendet `strip_tags()` an und würde ab einem rohen `<`
+     * Text entfernen. `&#60;` ist die Speicherform von Contao; `Contao\Email`
+     * dekodiert den Plaintext-Body beim Versand.
      *
-     * @return array<string, mixed>
+     * @param array<string, string> $replacements
+     *
+     * @return array<string, string>
      */
-    private function resolveMemberGroup(array $order): array
+    private function escapeForRawtextTemplate(array $replacements): array
     {
-        if (isset($order['memberGroup']) && is_array($order['memberGroup'])) {
-            return $order['memberGroup'];
-        }
-
-        return $this->loadRecordById(
-            'tl_member_group',
-            (int) ($order['memberGroupInfo_id'] ?? 0)
+        return array_map(
+            static fn (string $replacement): string => str_replace('<', '&#60;', $replacement),
+            $replacements
         );
     }
 

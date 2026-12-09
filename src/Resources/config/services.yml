@@ -123,6 +123,11 @@ services:
       - { name: 'kernel.event_subscriber' }
 
   # [E-Invoicing] BEGIN -- Service-Registrierungen
+  # Ohne Argumente und ohne Autowiring, damit die Uhr unter Symfony 5.4 und 6.4
+  # gleich konfiguriert ist (wie der Framework-Dienst `clock` in 6.4).
+  merconis.einvoicing.clock:
+    class: Symfony\Component\Clock\Clock
+    autowire: false
   LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter:
     arguments:
       $projectDir: '%kernel.project_dir%'
@@ -131,24 +136,51 @@ services:
   LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext:
     public: true
   LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook:
+    arguments:
+      $clock: '@merconis.einvoicing.clock'
     public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMerchantNotificationThrottle:
+    arguments:
+      $cache: '@cache.app'
+      $clock: '@merconis.einvoicing.clock'
   LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter:
     arguments:
       $contaoLogger: '@monolog.logger.contao'
     public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingBackendFeedback: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\PaymentAndHeaderDataResolver:
+    public: true
   LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoiceHtmlRenderer: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator: ~
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator:
     arguments:
       $cacheDir: '%kernel.cache_dir%'
   LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver:
+    arguments:
+      $contaoLogger: '@monolog.logger.contao'
   LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\IssuedEInvoiceFinder: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Script\InvoiceRecordService:
+    arguments:
+      $clock: '@merconis.einvoicing.clock'
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatchContext: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatcher:
+    arguments:
+      $clock: '@merconis.einvoicing.clock'
     public: true
   # [E-Invoicing] END
 
   # [E-Invoicing] BEGIN -- Console-Command
   LeadingSystems\MerconisBundle\Command\EInvoiceExportCommand:
+    arguments:
+      $clock: '@merconis.einvoicing.clock'
     tags:
       - { name: 'console.command', command: 'merconis:einvoice:export' }
   # [E-Invoicing] END
@@ -198,6 +230,13 @@ services:
     class: LeadingSystems\MerconisBundle\Migration\InitializeEuCountryCodesMigration
     tags:
       - { name: contao.migration, priority: 0 }
+
+
+  merconis.migration.dynamic_attachment_paths_migration:
+    class: LeadingSystems\MerconisBundle\Migration\DynamicAttachmentPathsMigration
+    tags:
+      - { name: contao.migration, priority: 0 }
+
 
   merconis.cron.hourly:
     class: LeadingSystems\MerconisBundle\Cronjob\Hourly

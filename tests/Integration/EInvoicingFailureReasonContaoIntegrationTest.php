@@ -47,10 +47,43 @@ final class EInvoicingFailureReasonContaoIntegrationTest extends TestCase
         self::assertSame($languageStringsBeforeResolution, $GLOBALS['TL_LANG']);
 
         self::assertSame(
-            '[EINVOICING_MISSING_BT_91] Für den Payment Means Code 59 ist die IBAN des Käufers (BT-91) erforderlich.',
+            '[EINVOICING_MISSING_BT_91] Für den Zahlungsart-Code 59 ist die IBAN des Käufers (BT-91) erforderlich.',
             $formatter->format($failureReason, 'de')
         );
         self::assertSame($languageStringsBeforeResolution, $GLOBALS['TL_LANG']);
+    }
+
+    /**
+     * Nach der Auflösung lädt Contao die Sprachdatei für dieselbe Sprache
+     * wieder in `$GLOBALS['TL_LANG']`; das Laden wird nicht übersprungen, weil
+     * Contao sie noch für geladen hält.
+     */
+    public function testContaoLoadsTheLanguageFileAgainAfterTheResolution(): void
+    {
+        System::loadLanguageFile('einvoicing', 'en', true);
+        $formatter = new EInvoicingFailureReasonFormatter($this->container->get('contao.framework'));
+
+        self::assertSame('Der Rechnungsbetrag ist bereits beglichen.', $formatter->loadLanguageStrings('de')['einvoicingPaidInvoiceNote']);
+        self::assertSame(
+            'The invoice amount has already been paid.',
+            $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['ls_contao-merconis']['einvoicingPaidInvoiceNote']
+        );
+
+        System::loadLanguageFile('einvoicing', 'de');
+
+        self::assertSame(
+            'Der Rechnungsbetrag ist bereits beglichen.',
+            $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['ls_contao-merconis']['einvoicingPaidInvoiceNote']
+        );
+        self::assertSame(
+            'Leistungsdatum',
+            $this->container->get('translator')->trans(
+                'lsShopEinvoicing.MSC.ls_contao-merconis.einvoicingStandardInvoice.deliveryDate',
+                [],
+                'contao_einvoicing',
+                'de'
+            )
+        );
     }
 
     public function testUnknownOrderIdIsReportedWithCodeAndResolvedByTheReporterService(): void

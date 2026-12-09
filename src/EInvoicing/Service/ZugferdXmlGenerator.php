@@ -5,13 +5,20 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Service;
 
 use horstoeko\zugferd\ZugferdDocumentBuilder;
 use horstoeko\zugferd\ZugferdProfiles;
+use horstoeko\zugferd\ZugferdSettings;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
 
 final class ZugferdXmlGenerator
 {
+    private const UNIT_NET_AMOUNT_DECIMALS = 4;
+
     public function generate(SemanticInvoice $invoice): string
     {
+        // Die Bibliothek gibt Einzelpreise sonst mit zwei Nachkommastellen aus;
+        // BT-146 hat im Bruttomodus vier (Spec 27, Abschnitt 9.2).
+        ZugferdSettings::setUnitAmountDecimals(self::UNIT_NET_AMOUNT_DECIMALS);
+
         $builder = ZugferdDocumentBuilder::createNew(ZugferdProfiles::PROFILE_EN16931);
 
         $builder
@@ -24,9 +31,9 @@ final class ZugferdXmlGenerator
             ->setDocumentSupplyChainEvent($invoice->deliveryDate)
             ->setDocumentGeneralPaymentInformation(
                 $invoice->payment['meansCode'] === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE ? $invoice->payment['creditorId'] : null,
-                $invoice->invoiceNumber
+                $invoice->payment['remittanceInformation']
             )
-            ->setDocumentSeller($invoice->seller['name'])
+            ->setDocumentSeller($invoice->seller['name'], $invoice->seller['identifier'])
             ->setDocumentSellerAddress(
                 $invoice->seller['street'],
                 null,
@@ -39,10 +46,10 @@ final class ZugferdXmlGenerator
                 $invoice->seller['electronicAddressScheme'],
                 $invoice->seller['electronicAddress']
             )
-            ->setDocumentBuyer($invoice->buyer['name'])
+            ->setDocumentBuyer($invoice->buyer['name'], $invoice->buyer['identifier'])
             ->setDocumentBuyerAddress(
                 $invoice->buyer['street'],
-                null,
+                $invoice->buyer['addressLine2'],
                 null,
                 $invoice->buyer['postalCode'],
                 $invoice->buyer['city'],
@@ -58,7 +65,7 @@ final class ZugferdXmlGenerator
             )
             ->setDocumentShipToAddress(
                 $invoice->shipTo['street'],
-                null,
+                $invoice->shipTo['addressLine2'],
                 null,
                 $invoice->shipTo['postalCode'],
                 $invoice->shipTo['city'],
@@ -82,34 +89,21 @@ final class ZugferdXmlGenerator
             $builder->setDocumentBuyerCommunication('EM', $invoice->buyer['email']);
         }
 
-        if ($invoice->payment['meansCode'] === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE) {
-            $builder->addDocumentPaymentMean(
-                $invoice->payment['meansCode'],
+        if ($invoice->buyer['contactName'] !== null || $invoice->buyer['contactPhone'] !== null) {
+            $builder->setDocumentBuyerContact(
+                $invoice->buyer['contactName'],
                 null,
+                $invoice->buyer['contactPhone'],
                 null,
-                null,
-                null,
-                $invoice->payment['debtorIban'],
-                $invoice->payment['iban'],
-                null,
-                null,
-                $invoice->payment['bic']
-            );
-
-        } else {
-            $builder->addDocumentPaymentMean(
-                $invoice->payment['meansCode'],
-                null,
-                null,
-                null,
-                null,
-                null,
-                $invoice->payment['iban'],
-                null,
-                null,
-                $invoice->payment['bic']
+                null
             );
         }
+
+        if ($invoice->buyerReference !== null) {
+            $builder->setDocumentBuyerReference($invoice->buyerReference);
+        }
+
+        $this->addPaymentMeans($builder, $invoice);
 
         if (
             $invoice->payment['termsNote'] !== null
@@ -135,7 +129,6 @@ final class ZugferdXmlGenerator
                     null,
                     $lineItem['sellerAssignedId']
                 )
-                ->setDocumentPositionGrossPrice($lineItem['unitGrossAmount'])
                 ->setDocumentPositionNetPrice($lineItem['unitNetAmount'])
                 ->setDocumentPositionQuantity($lineItem['quantity'], $lineItem['unitCode'])
                 ->addDocumentPositionTax(
@@ -191,9 +184,46 @@ final class ZugferdXmlGenerator
             $invoice->totals['taxBasisTotalAmount'],
             $invoice->totals['taxTotalAmount'],
             $invoice->totals['roundingAmount'],
-            $invoice->totals['totalPrepaidAmount']
+            $invoice->totals['prepaidAmount']
         );
 
         return $builder->getContent();
+    }
+
+    /**
+     * Je Verkäuferkonto ein BG-16 mit demselben Code; ohne auszugebendes Konto
+     * ein BG-16 nur mit dem Code. Bei SEPA-Lastschrift trägt BG-16 die
+     * Käufer-IBAN (Spec 27, Abschnitt 6.11).
+     */
+    private function addPaymentMeans(ZugferdDocumentBuilder $builder, SemanticInvoice $invoice): void
+    {
+        $meansCode = $invoice->payment['meansCode'];
+
+        if ($meansCode === EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE) {
+            $builder->addDocumentPaymentMean($meansCode, null, null, null, null, $invoice->payment['debtorIban']);
+
+            return;
+        }
+
+        if ($invoice->payment['sellerAccounts'] === []) {
+            $builder->addDocumentPaymentMean($meansCode);
+
+            return;
+        }
+
+        foreach ($invoice->payment['sellerAccounts'] as $sellerAccount) {
+            $builder->addDocumentPaymentMean(
+                $meansCode,
+                null,
+                null,
+                null,
+                null,
+                null,
+                $sellerAccount->iban,
+                $sellerAccount->accountName,
+                null,
+                $sellerAccount->bic
+            );
+        }
     }
 }

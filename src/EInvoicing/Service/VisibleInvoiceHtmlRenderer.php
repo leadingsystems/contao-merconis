@@ -34,6 +34,12 @@ final class VisibleInvoiceHtmlRenderer
                 . '</tr>';
         }
 
+        $prepaidAmountMarkup = '';
+
+        if ($invoice->totals['prepaidAmount'] !== null) {
+            $prepaidAmountMarkup = '<tr><th>Bereits gezahlt</th><td class="numeric">' . $this->formatAmount((float) $invoice->totals['prepaidAmount']) . '</td></tr>';
+        }
+
         $paymentTermsMarkup = '';
 
         if ($invoice->payment['termsNote'] !== null) {
@@ -117,6 +123,7 @@ final class VisibleInvoiceHtmlRenderer
             . '<tr><th>Steuerbetrag</th><td class="numeric">' . $this->formatAmount((float) $invoice->totals['taxTotalAmount']) . '</td></tr>'
             . '<tr><th>Rundungsbetrag</th><td class="numeric">' . $this->formatAmount((float) $invoice->totals['roundingAmount']) . '</td></tr>'
             . '<tr><th>Gesamtbetrag</th><td class="numeric">' . $this->formatAmount((float) $invoice->totals['grandTotalAmount']) . '</td></tr>'
+            . $prepaidAmountMarkup
             . '<tr><th>Zahlbetrag</th><td class="numeric">' . $this->formatAmount((float) $invoice->totals['duePayableAmount']) . '</td></tr>'
             . '</tbody>'
             . '</table>'

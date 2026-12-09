@@ -41,21 +41,51 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         0 => 'Schema der elektronischen Adresse',
         1 => 'Bitte tragen Sie hier den zugehörigen EAS-Code ein, z. B. EM, 0204 oder 0088.',
       ),
-      'ls_shop_einvoicingSellerIban' => 
-      array (
-        0 => 'IBAN',
-        1 => 'Bitte tragen Sie hier optional die IBAN des Verkäufers für Zahlungsinformationen in der E-Rechnung ein.',
-      ),
-      'ls_shop_einvoicingSellerBic' => 
-      array (
-        0 => 'BIC',
-        1 => 'Bitte tragen Sie hier optional den BIC des Verkäufers für Zahlungsinformationen in der E-Rechnung ein.',
-      ),
       'ls_shop_einvoicingSellerCreditorId' => 
       array (
         0 => 'Gläubiger-ID',
         1 => 'Bitte tragen Sie hier optional die SEPA-Gläubiger-ID des Verkäufers für Lastschriftfälle ein.',
       ),
+      'ls_shop_einvoicingSellerAccounts' => [
+        0 => 'Verkäuferkonten',
+        1 => 'Bitte erfassen Sie hier die Bankverbindungen des Verkäufers, je Zeile ein Konto: IBAN (Pflicht), BIC und Kontoinhaber (optional). IBAN und BIC werden beim Speichern geprüft und ohne Leerzeichen in Großbuchstaben gespeichert. Die Reihenfolge gilt für die E-Rechnung und die Standard-PDF-Rechnung. Bei den Zahlungsart-Codes 30, 58 und 42 enthält die E-Rechnung alle Konten; bei 30 und 58 ist mindestens ein Konto erforderlich.',
+      ],
+      'einvoicingSellerAccountColumns' => [
+        'iban' => 'IBAN',
+        'bic' => 'BIC',
+        'accountName' => 'Kontoinhaber',
+      ],
+      'ls_shop_einvoicingSellerIdentifier' => [
+        0 => 'Lieferantennummer',
+        1 => 'Bitte tragen Sie hier optional eine Lieferantennummer ein, die auf jeder E-Rechnung und auf der Standard-PDF-Rechnung als Kennung Ihres Unternehmens erscheint (BT-29). Das ist nur sinnvoll, wenn Ihre Käufer Ihr Unternehmen alle unter derselben Nummer führen. Eine Nummer je Kunde ist nicht möglich. Leer bedeutet: keine Lieferantennummer.',
+      ],
+      'ls_shop_einvoicingRemittanceTemplate' => [
+        0 => 'Vorlage für den Verwendungszweck',
+        1 => 'Bitte legen Sie hier den Verwendungszweck (BT-83) der E-Rechnung fest. Erlaubte Platzhalter: {invoiceNumber} (Rechnungsnummer) und {customerNumber} (Kundennummer). Ein leerer Platzhalter entfällt; ist der Verwendungszweck danach leer, wird die Rechnungsnummer verwendet.',
+      ],
+      'ls_shop_einvoicingPaidStatusDimension' => [
+        0 => 'Statusdimension "bezahlt"',
+        1 => 'Wählen Sie hier optional die Statusdimension, deren Werte eine Bestellung als bezahlt kennzeichnen. Ohne Festlegung gilt jede Rechnung als offen.',
+        'blankOption' => 'keine Festlegung',
+        'options' => [
+          '1' => 'Status 1',
+          '2' => 'Status 2',
+          '3' => 'Status 3',
+          '4' => 'Status 4',
+          '5' => 'Status 5',
+        ],
+      ],
+      'ls_shop_einvoicingPaidStatusValues' => [
+        0 => 'Statuswerte "bezahlt"',
+        1 => 'Wählen Sie einen oder mehrere Werte der gewählten Statusdimension. Setzen Sie einen dieser Werte erst nach geprüftem Zahlungseingang; die E-Rechnung weist die Rechnung dann als bezahlt aus.',
+      ],
+      'einvoicingSettingsErrors' => [
+        'sellerAccountsUnreadable' => 'Die Verkäuferkonten konnten nicht gelesen werden. Bitte erfassen Sie die Konten erneut.',
+        'sellerAccountWithoutIban' => 'Zeile {row}: Bitte tragen Sie eine IBAN ein. BIC und Kontoinhaber sind nur zusammen mit einer IBAN möglich.',
+        'sellerAccountInvalidIban' => 'Zeile {row}: Die IBAN {iban} ist ungültig (Format oder Prüfziffer).',
+        'sellerAccountInvalidBic' => 'Zeile {row}: Der BIC {bic} ist ungültig. Ein BIC hat 8 oder 11 Zeichen.',
+        'remittanceTemplateUnknownPlaceholder' => 'Die Vorlage enthält unbekannte Platzhalter: {placeholders}. Erlaubt sind {invoiceNumber} und {customerNumber}.',
+      ],
     ),
     'ls_shop_einvoicingSellerElectronicAddressSchemeRef' => 
     array (
@@ -180,23 +210,6 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       ),
     ),
   ),
-  'tl_member_group' => 
-  array (
-    'lsShopEinvoicing_legend' => 'E-Rechnung',
-    'ls_contao-merconis' => 
-    array (
-      'lsShopEinvoicingPaymentTermsDays' => 
-      array (
-        0 => 'Zahlungsziel (Tage)',
-        1 => 'Bitte tragen Sie hier optional ein abweichendes Zahlungsziel für diese Mitgliedergruppe ein.',
-      ),
-      'lsShopEinvoicingPaymentTermsNote' => 
-      array (
-        0 => 'Zahlungsbedingungen',
-        1 => 'Bitte tragen Sie hier optional abweichende Zahlungsbedingungen für diese Mitgliedergruppe ein.',
-      ),
-    ),
-  ),
   'tl_ls_shop_payment_methods' => 
   array (
     'lsShopEinvoicing_legend' => 'E-Rechnung',
@@ -210,13 +223,15 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       'einvoicingPaymentTermsDays' => 
       array (
         0 => 'Zahlungsziel (Tage)',
-        1 => 'Bitte tragen Sie hier optional die Anzahl der Tage bis zur Fälligkeit für diese Zahlungsart ein.',
+        1 => 'Bitte tragen Sie hier die Anzahl der Tage bis zur Fälligkeit für diese Zahlungsart ein. 0 bedeutet sofort fällig.',
       ),
       'einvoicingPaymentTermsNote' => 
       array (
         0 => 'Zahlungsbedingungen',
-        1 => 'Bitte tragen Sie hier optional die Zahlungsbedingungen für diese Zahlungsart ein.',
+        1 => 'Bitte pflegen Sie hier immer die Zahlungsbedingungen dieser Zahlungsart (BT-20). Bei Zahlungsarten, die vor der Rechnungsstellung bezahlt werden, formulieren Sie einen Vorbehalt (z. B. "Der Rechnungsbetrag wird über PayPal beglichen. Ist die Zahlung abgeschlossen, ist keine weitere Zahlung erforderlich.") und belassen das Zahlungsziel bei 0 Tagen.',
       ),
+      'additionalInfoLabel' => 'Zusätzliche Information',
+      'additionalInfoExplanation' => 'Erscheint auf der Standard-PDF-Rechnung. Bitte machen Sie hier keine Angaben zu Zahlungsziel, Fälligkeit oder Bankverbindung; diese kommen aus den E-Rechnungsfeldern dieser Zahlungsart und den Verkäuferkonten in den Grundeinstellungen.',
     ),
     'einvoicingPaymentMeansCodeRef' => 
     array (
@@ -2520,17 +2535,49 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
   array (
     'ls_contao-merconis' => 
     array (
+      'einvoicingPaidInvoiceNote' => 'Der Rechnungsbetrag ist bereits beglichen.',
+      'einvoicingStandardInvoice' => 
+      array (
+        'deliveryDate' => 'Leistungsdatum',
+        'sellerIdentifier' => 'Lieferanten-Nr.',
+        'prepaidAmount' => 'Bereits bezahlt',
+        'duePayableAmount' => 'Zahlbetrag',
+        'dueDate' => 'Fällig am',
+        'sellerAccounts' => 'Bankverbindung',
+        'iban' => 'IBAN',
+        'bic' => 'BIC',
+        'accountName' => 'Kontoinhaber',
+        'remittanceInformation' => 'Verwendungszweck',
+      ),
       'einvoicingMerchantNotification' => 
       array (
-        'subject' => 'E-Rechnung für Bestellung {orderNumber} konnte nicht erzeugt werden',
-        'introduction' => 'Die E-Rechnung konnte beim Nachrichtenversand nicht erzeugt werden. Die Nachricht wurde ohne Rechnungsanhang versendet.',
+        'subject' => 'Fehler im Nachrichtenversand der E-Rechnung zu Bestellung {orderNumber}',
+        'introduction' => 'Beim Nachrichtenversand ist in einer Rechnungsnachricht ein Fehler aufgetreten.',
         'orderNumber' => 'Bestellnummer: {orderNumber}',
         'messageType' => 'Nachrichtentyp: {messageTypeTitle} ({messageTypeId})',
         'messageTypeUnknown' => 'Nachrichtentyp: konnte nicht ermittelt werden',
         'invoiceNumber' => 'Rechnungsnummer: {invoiceNumber}',
+        'invoiceNumberUnused' => 'Rechnungsnummer: {invoiceNumber} (nicht verwendet; Lücke in der Nummernfolge)',
+        'outcome' => 'Ausgang: {outcome}',
+        'outcomes' => 
+        array (
+          'sent' => 'versendet',
+          'heldBack' => 'zurückgehalten',
+          'sentWithoutInvoiceAttachments' => 'ohne Rechnungsanhänge versendet',
+          'notDelivered' => 'nicht zugestellt',
+        ),
         'failureReasons' => 'Fehlergründe:',
-        'regenerationWithInvoiceNumber' => 'Bitte korrigieren Sie die Bestell- oder Konfigurationsdaten und erzeugen Sie die E-Rechnung anschließend manuell mit dieser Rechnungsnummer neu: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="{invoiceNumber}"',
-        'regenerationWithoutInvoiceNumber' => 'Beim Nachrichtenversand wurde keine Rechnungsnummer vergeben (z. B. weil der Zähler des Nachrichtentyps deaktiviert ist). Bitte korrigieren Sie die Bestell- oder Konfigurationsdaten und erzeugen Sie die E-Rechnung anschließend manuell neu. Dabei ist eine Rechnungsnummer anzugeben: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="<Rechnungsnummer>"',
+        'retryWithRetainableTrigger' => 'Hinweis zum Nachholen: Bitte korrigieren Sie den Fehler und lösen Sie den Versand erneut aus, je nach Auslöser über die Schaltfläche in der Bestellübersicht, durch erneutes Speichern der Bestellung oder durch den nächsten Lauf der Scheduled Task.',
+        'regenerationWithInvoiceNumber' => 'Hinweis zum Nachholen: Bitte korrigieren Sie den Fehler und erzeugen Sie die E-Rechnung anschließend über die manuelle Erzeugung mit der vergebenen Rechnungsnummer. Die Datei stellen Sie dem Kunden selbst zu: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="{invoiceNumber}"',
+        'regenerationWithoutInvoiceNumber' => 'Hinweis zum Nachholen: Beim Nachrichtenversand wurde keine Rechnungsnummer vergeben (z. B. weil der Zähler des Nachrichtentyps deaktiviert ist). Bitte korrigieren Sie den Fehler und erzeugen Sie die E-Rechnung anschließend über die manuelle Erzeugung; dabei ist eine Rechnungsnummer anzugeben. Die Datei stellen Sie dem Kunden selbst zu: vendor/bin/contao-console merconis:einvoice:export "{orderNumber}" --invoice-number="<Rechnungsnummer>"',
+        'deliveryDateHint' => 'Hinweis zum Lieferdatum: Wird die Rechnung nicht im Kalendermonat der Leistung ausgestellt, tragen Sie vor der Erzeugung das Lieferdatum an der Bestellung ein (Feld "Lieferdatum (BT-72)"). Ohne Eintrag gilt das Rechnungsdatum als Lieferdatum.',
+      ),
+      'einvoicingBackendFeedback' => 
+      array (
+        'headlineHeldBack' => 'Bestellung {orderNumber}: Der Nachrichtentyp {messageType} wurde zurückgehalten und nicht versendet.',
+        'headlineNotDelivered' => 'Bestellung {orderNumber}: Der Nachrichtentyp {messageType} konnte nicht zugestellt werden.',
+        'headlinePartlyDelivered' => 'Bestellung {orderNumber}: Der Nachrichtentyp {messageType} konnte nicht an alle Empfänger zugestellt werden.',
+        'deliveryFailure' => 'Die Nachricht konnte nicht zugestellt werden: {message}',
       ),
       'einvoicingFailureReasons' => 
       array (
@@ -2542,6 +2589,8 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_OUTPUT_DIRECTORY_MISSING' => 'Das Zielverzeichnis für die E-Rechnungsdateien ist nicht angegeben.',
         'EINVOICING_OUTPUT_DIRECTORY_NOT_CREATABLE' => 'Das Zielverzeichnis "{directory}" konnte nicht angelegt werden.',
         'EINVOICING_OUTPUT_FILE_NOT_WRITABLE' => 'Die Datei "{file}" konnte nicht geschrieben werden.',
+        'EINVOICING_INVALID_OUTPUT_FORMAT' => 'Die Ausgabeform "{outputFormat}" ist ungültig. Zulässig sind "hybrid" und "xml" im flexiblen Parameter "einvoicingOutputFormat" des Nachrichtenmodells sowie "hybrid", "xml" und "both" in der Option --format des Console-Befehls.',
+        'EINVOICING_ALREADY_ISSUED' => 'Zu dieser Bestellung wurde bereits eine E-Rechnung versendet: {paths}. Die abgelegte Datei dient als Duplikat. Es wird keine weitere E-Rechnung erzeugt, auch nicht mit einer anderen Rechnungsnummer oder ohne Rechnungsnummer.',
         'EINVOICING_MISSING_BT_1' => 'Die Rechnungsnummer (BT-1) fehlt.',
         'EINVOICING_MISSING_BT_5' => 'Der Währungscode (BT-5) fehlt.',
         'EINVOICING_MISSING_BT_27' => 'Der Verkäufername (BT-27) fehlt.',
@@ -2559,14 +2608,14 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_MISSING_BT_53' => 'Die Postleitzahl des Käufers (BT-53) fehlt.',
         'EINVOICING_MISSING_BT_55' => 'Der Ländercode des Käufers (BT-55) fehlt.',
         'EINVOICING_MISSING_BT_80' => 'Der Ländercode der Lieferadresse (BT-80) fehlt.',
-        'EINVOICING_MISSING_BT_81' => 'Der Payment Means Code (BT-81) fehlt.',
-        'EINVOICING_INVALID_BT_81' => 'Der Payment Means Code "{paymentMeansCode}" (BT-81) ist kein gültiger Code.',
-        'EINVOICING_MISSING_BT_84' => 'Für den Payment Means Code {paymentMeansCode} ist die IBAN des Verkäufers (BT-84) erforderlich.',
-        'EINVOICING_MISSING_BT_87' => 'Der Payment Means Code {paymentMeansCode} wird nicht unterstützt, weil er die Kartennummer (BT-87) erfordert, die in Merconis nicht verfügbar ist.',
-        'EINVOICING_MISSING_BT_89' => 'Für den Payment Means Code {paymentMeansCode} ist die Mandatsreferenz (BT-89) erforderlich.',
-        'EINVOICING_MISSING_BT_90' => 'Für den Payment Means Code {paymentMeansCode} ist die Gläubiger-ID (BT-90) erforderlich.',
-        'EINVOICING_MISSING_BT_91' => 'Für den Payment Means Code {paymentMeansCode} ist die IBAN des Käufers (BT-91) erforderlich.',
-        'EINVOICING_MISSING_BT_103' => 'Für den Dokumentzuschlag "{chargeReason}" fehlt die Steuerzuordnung mit dem Steuersatz (BT-103).',
+        'EINVOICING_MISSING_BT_81' => 'Der Zahlungsart-Code (BT-81) fehlt.',
+        'EINVOICING_INVALID_BT_81' => 'Der Zahlungsart-Code "{paymentMeansCode}" (BT-81) ist kein gültiger Code.',
+        'EINVOICING_UNSUPPORTED_BT_81' => 'Der Zahlungsart-Code {paymentMeansCode} wird nicht unterstützt, weil er die Kartennummer (BT-87) erfordert, die in Merconis nicht verfügbar ist. Wird die Kartenzahlung über einen Online-Zahlungsanbieter abgewickelt, wählen Sie an der Zahlungsart den Zahlungsart-Code 68. Die Änderung gilt nur für neue Bestellungen; bereits abgeschlossene Bestellungen behalten den gespeicherten Code.',
+        'EINVOICING_MISSING_BT_84' => 'Für den Zahlungsart-Code {paymentMeansCode} ist mindestens ein Verkäuferkonto mit IBAN (BT-84) erforderlich. Bitte erfassen Sie die Verkäuferkonten in den Grundeinstellungen.',
+        'EINVOICING_MISSING_BT_89' => 'Für den Zahlungsart-Code {paymentMeansCode} ist die Mandatsreferenz (BT-89) erforderlich.',
+        'EINVOICING_MISSING_BT_90' => 'Für den Zahlungsart-Code {paymentMeansCode} ist die Gläubiger-ID (BT-90) erforderlich.',
+        'EINVOICING_MISSING_BT_91' => 'Für den Zahlungsart-Code {paymentMeansCode} ist die IBAN des Käufers (BT-91) erforderlich.',
+        'EINVOICING_MISSING_BT_103' => 'Für den Zuschlag "{chargeReason}" fehlt der Steuersatz (BT-103).',
         'EINVOICING_MISSING_BT_129' => 'Für die Position {lineId} fehlt die Menge (BT-129).',
         'EINVOICING_INVALID_BT_129' => 'Die Menge (BT-129) der Position {lineId} muss größer als null sein.',
         'EINVOICING_MISSING_BT_146' => 'Für die Position {lineId} fehlt der Preis (BT-146).',
@@ -2574,12 +2623,25 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_MISSING_BT_153' => 'Für die Position {lineId} fehlt der Artikelname (BT-153).',
         'EINVOICING_MISSING_BG_23' => 'Es muss mindestens eine Steueraufschlüsselung (BG-23) vorhanden sein.',
         'EINVOICING_MISSING_BG_25' => 'Es muss mindestens eine Rechnungsposition (BG-25) vorhanden sein.',
-        'EINVOICING_SNAPSHOT_MISSING_TAX_COUNTRY' => 'Der Checkout-Snapshot des Steuerlands fehlt.',
-        'EINVOICING_SNAPSHOT_MISSING_VAT_EXEMPTION_STATUS' => 'Der Checkout-Snapshot des Befreiungsstatus fehlt.',
-        'EINVOICING_SNAPSHOT_INVALID_VAT_EXEMPTION_STATUS' => 'Der Checkout-Snapshot des Befreiungsstatus ist ungültig.',
-        'EINVOICING_SNAPSHOT_MISSING_BT_81' => 'Der Checkout-Snapshot des Payment Means Code (BT-81) fehlt.',
-        'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'Für den Dokumentzuschlag "{chargeReason}" fehlt der Checkout-Snapshot der Steuerkategorie (BT-102).',
-        'EINVOICING_SNAPSHOT_MISSING_BT_151' => 'Für die Position {lineId} fehlt der Checkout-Snapshot der Steuerkategorie (BT-151).',
+        'EINVOICING_SNAPSHOT_MISSING_TAX_COUNTRY' => 'Das beim Bestellabschluss gespeicherte Steuerland fehlt.',
+        'EINVOICING_SNAPSHOT_MISSING_VAT_EXEMPTION_STATUS' => 'Der beim Bestellabschluss gespeicherte Befreiungsstatus fehlt.',
+        'EINVOICING_SNAPSHOT_INVALID_VAT_EXEMPTION_STATUS' => 'Der beim Bestellabschluss gespeicherte Befreiungsstatus ist ungültig.',
+        'EINVOICING_SNAPSHOT_MISSING_BT_81' => 'Der beim Bestellabschluss gespeicherte Zahlungsart-Code (BT-81) fehlt.',
+        'EINVOICING_SNAPSHOT_MISSING_BT_102' => 'Für den Zuschlag "{chargeReason}" fehlt die beim Bestellabschluss gespeicherte Steuerkategorie (BT-102).',
+        'EINVOICING_SNAPSHOT_MISSING_BT_151' => 'Für die Position {lineId} fehlt die beim Bestellabschluss gespeicherte Steuerkategorie (BT-151).',
+        'EINVOICING_FIELD_MAPPING_INVALID' => 
+        array (
+          'withoutParameters' => 'Die Mapping-Datei für die Käuferdaten (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) kann nicht ausgewertet werden. Sie muss fehlerfrei einbindbar sein und ein Array zurückgeben.',
+          'withParameters' => 'Die Mapping-Datei für die Käuferdaten (files/merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php) enthält beim Schlüssel "{key}" einen unbekannten Schlüssel oder einen ungültigen Wert. Erlaubt sind die Schlüssel des Standardmappings mit einem Formularfeldnamen oder einer nicht leeren Liste von Formularfeldnamen; null nur bei optionalen Schlüsseln.',
+        ),
+        'EINVOICING_ORDER_TAX_MISSING' => 'In der Bestellung ist für die Steuerklasse mit der ID {taxClassId} kein Steuerbetrag gespeichert. Die Umsatzsteuer kann deshalb nicht aus der Bestellung übernommen werden.',
+        'EINVOICING_ORDER_TAX_AMBIGUOUS' => 'Die Steuerklasse mit der ID {taxClassId} gilt in der Bestellung für Positionen oder Zuschläge mit unterschiedlicher Steuerkategorie oder unterschiedlichem Steuersatz. Ihr Steuerbetrag lässt sich deshalb keiner Steueraufschlüsselung eindeutig zuordnen.',
+        'EINVOICING_UNSUPPORTED_COUPON' => 'Die Bestellung enthält einen eingelösten Gutschein. Für Bestellungen mit Gutschein wird keine E-Rechnung erzeugt. Bitte erstellen Sie die Rechnung für diese Bestellung außerhalb der E-Rechnung.',
+        'EINVOICING_TOTALS_MISMATCH' => 'Die E-Rechnung weicht um {roundingAmount} vom Rechnungsbetrag der Bestellung ({invoicedAmount}) ab. Zulässig ist eine Rundungsdifferenz von höchstens 0,01 je Position und Zuschlag.',
+        'EINVOICING_ATTACHMENT_NO_FILE' => 'Der dynamische Anhang "{scriptFile}" hat keine Datei geliefert. Die Rechnungsanhänge einer Nachricht werden nur gemeinsam versendet.',
+        'EINVOICING_ATTACHMENT_RECORD_NOT_USED' => 'Das Script "{scriptFile}" hat den Rechnungsdatensatz des Versandvorgangs nicht abgerufen. In einer Rechnungsnachricht muss jeder dynamische Anhang sich als Rechnungsanhang erklären und den Rechnungsdatensatz abrufen; nicht umgestellte Scripts sind nach der Auslieferungsdokumentation umzustellen.',
+        'EINVOICING_ATTACHMENT_RECORD_MISMATCH' => 'Die Rechnungsanhänge der Nachricht beruhen auf verschiedenen Rechnungsdatensätzen. Jedes Script muss den Rechnungsdatensatz des Versandvorgangs verwenden, statt einen eigenen zu ermitteln.',
+        'EINVOICING_MESSAGE_DELIVERY_FAILED' => 'Kein Nachrichtenmodell der Rechnungsnachricht konnte zugestellt werden: {message}',
         'EINVOICING_RUNTIME_ERROR' => 
         array (
           'withoutParameters' => 'Bei der Erzeugung der E-Rechnung ist ein unerwarteter Fehler aufgetreten.',

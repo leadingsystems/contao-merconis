@@ -8,6 +8,17 @@ use DateTimeImmutable;
 /**
  * Trägt die fachliche Rechnungssicht zwischen Merconis-Snapshot und CII-XML.
  *
+ * Als Rechnungsdatensatz (`spec/product/27-e-invoicing.md`, Abschnitt 3.8;
+ * ADR 0008, Entscheidung 2) Teil der zugesagten Script-Schnittstelle der
+ * E-Rechnungs-Schicht (ADR 0008, Entscheidung 1): Eigenschaften und die
+ * Schlüssel der unten beschriebenen Strukturen ändern sich nur kompatibel;
+ * weitere Werte kommen nur hinzu. Die Zahlungs- und Kopfangaben stehen in
+ * `payment` (Zahlungskonditionen, Konten, BT-83, Status "bezahlt"),
+ * `buyer['identifier']` (BT-46), `seller['identifier']` (BT-29) und
+ * `deliveryDate` (BT-72); Texte in der Sprache der Rechnung.
+ *
+ * @api
+ *
  * @phpstan-type Party array{
  *   name: string,
  *   street: string,
@@ -18,16 +29,35 @@ use DateTimeImmutable;
  *   taxNumber: ?string,
  *   electronicAddress: ?string,
  *   electronicAddressScheme: ?string,
+ *   identifier: ?string,
+ *   email: ?string
+ * }
+ * @phpstan-type Buyer array{
+ *   name: string,
+ *   street: string,
+ *   addressLine2: ?string,
+ *   postalCode: string,
+ *   city: string,
+ *   countryCode: string,
+ *   vatId: ?string,
+ *   taxNumber: ?string,
+ *   electronicAddress: ?string,
+ *   electronicAddressScheme: ?string,
  *   iban: ?string,
  *   bic: ?string,
- *   email: ?string
+ *   email: ?string,
+ *   identifier: ?string,
+ *   contactName: ?string,
+ *   contactPhone: ?string
  * }
  * @phpstan-type Payment array{
  *   meansCode: string,
+ *   termsDays: ?int,
  *   dueDate: ?DateTimeImmutable,
  *   termsNote: ?string,
- *   iban: ?string,
- *   bic: ?string,
+ *   sellerAccounts: list<SellerAccount>,
+ *   remittanceInformation: string,
+ *   paid: bool,
  *   mandateReference: ?string,
  *   creditorId: ?string,
  *   debtorIban: ?string
@@ -39,7 +69,6 @@ use DateTimeImmutable;
  *   quantity: float,
  *   unitCode: string,
  *   unitNetAmount: float,
- *   unitGrossAmount: float,
  *   lineNetAmount: float,
  *   taxCategoryCode: string,
  *   taxRate: float,
@@ -70,23 +99,25 @@ use DateTimeImmutable;
  *   taxBasisTotalAmount: float,
  *   taxTotalAmount: float,
  *   grandTotalAmount: float,
+ *   invoicedAmount: float,
+ *   prepaidAmount: ?float,
  *   duePayableAmount: float,
- *   roundingAmount: float,
- *   totalPrepaidAmount: float
+ *   roundingAmount: float
  * }
  * @phpstan-type ShipTo array{
  *   name: ?string,
  *   street: ?string,
+ *   addressLine2: ?string,
  *   postalCode: ?string,
  *   city: ?string,
  *   countryCode: string
  * }
  */
-final readonly class SemanticInvoice
+final class SemanticInvoice
 {
     /**
      * @param Party               $seller
-     * @param Party               $buyer
+     * @param Buyer               $buyer
      * @param ShipTo              $shipTo
      * @param Payment             $payment
      * @param list<LineItem>      $lineItems
@@ -95,24 +126,26 @@ final readonly class SemanticInvoice
      * @param Totals              $totals
      * @param list<string>        $notes
      * @param DateTimeImmutable   $deliveryDate
+     * @param string|null         $buyerReference BT-10
      */
     public function __construct(
-        public string $guidelineId,
-        public string $invoiceTypeCode,
-        public string $invoiceNumber,
-        public string $orderNumber,
-        public DateTimeImmutable $invoiceDate,
-        public DateTimeImmutable $deliveryDate,
-        public string $currencyCode,
-        public array $seller,
-        public array $buyer,
-        public array $shipTo,
-        public array $payment,
-        public array $lineItems,
-        public array $documentCharges,
-        public array $taxSummaries,
-        public array $totals,
-        public array $notes = [],
+        public readonly string $guidelineId,
+        public readonly string $invoiceTypeCode,
+        public readonly string $invoiceNumber,
+        public readonly string $orderNumber,
+        public readonly DateTimeImmutable $invoiceDate,
+        public readonly DateTimeImmutable $deliveryDate,
+        public readonly string $currencyCode,
+        public readonly array $seller,
+        public readonly array $buyer,
+        public readonly array $shipTo,
+        public readonly array $payment,
+        public readonly array $lineItems,
+        public readonly array $documentCharges,
+        public readonly array $taxSummaries,
+        public readonly array $totals,
+        public readonly array $notes = [],
+        public readonly ?string $buyerReference = null,
     ) {
     }
 }

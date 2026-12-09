@@ -3,23 +3,32 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\Tests\Support;
 
-use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
-use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
+use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallbacks;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\EInvoicingFieldMapping;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use PHPUnit\Framework\TestCase;
 
 final class EInvoicingFixtureLoader
 {
     private const PCF_REPOSITORY_PATH_VARIABLE = 'EINVOICING_PCF_REPOSITORY_PATH';
     private const FIXTURE_DIRECTORY = 'meta/reference/e-rechnung/fixtures';
+    private const FIELD_MAPPING_CONFIGURATION_KEY = 'einvoicingFieldMapping';
 
     /**
+     * Element 0 ist der Order-Snapshot unverändert, wie ihn der Checkout
+     * geschrieben hat; die Snapshot-Felder werden nicht neu abgeleitet.
+     * Element 5 ist das wirksame Feldmapping aus `einvoicingFieldMapping` der
+     * `konfiguration.json`; ohne Eintrag das Standardmapping. Einträge unter
+     * `tl_member_group` werden nicht gelesen, weil die Erzeugung die
+     * Mitgliedergruppe nicht verwendet.
+     *
      * @return array{
      *   0: array<string, mixed>,
      *   1: array<string, mixed>,
      *   2: array<string, mixed>,
      *   3: array<string, mixed>,
      *   4: array<int|string, array<string, mixed>>,
-     *   5: array<string, mixed>
+     *   5: EInvoicingFieldMapping
      * }
      */
     public static function loadFixtureInput(string $fixtureId): array
@@ -41,9 +50,9 @@ final class EInvoicingFixtureLoader
             JSON_THROW_ON_ERROR
         );
 
-        $shopSettings = is_array($configuration['tl_lsShopSettings'] ?? null)
-            ? $configuration['tl_lsShopSettings']
-            : [];
+        $shopSettings = self::withStoredListValues(
+            is_array($configuration['tl_lsShopSettings'] ?? null) ? $configuration['tl_lsShopSettings'] : []
+        );
 
         $paymentMethods = is_array($configuration['tl_ls_shop_payment_methods'] ?? null)
             ? $configuration['tl_ls_shop_payment_methods']
@@ -59,19 +68,11 @@ final class EInvoicingFixtureLoader
             ? $configuration['tl_ls_shop_steuersaetze']
             : [];
 
-        $memberGroups = is_array($configuration['tl_member_group'] ?? null)
-            ? $configuration['tl_member_group']
-            : [];
-        $memberGroup = self::firstRecord($memberGroups);
-        $orderSnapshot = self::enrichOrderSnapshot(
-            $orderSnapshot,
-            $shopSettings,
-            $paymentMethod,
-            $shippingMethod,
-            $taxRates
-        );
+        $fieldMapping = array_key_exists(self::FIELD_MAPPING_CONFIGURATION_KEY, $configuration)
+            ? EInvoicingFieldMappingResolver::fromMappingContent($configuration[self::FIELD_MAPPING_CONFIGURATION_KEY])
+            : EInvoicingFieldMapping::standard();
 
-        return [$orderSnapshot, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $memberGroup];
+        return [$orderSnapshot, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping];
     }
 
     public static function loadReferenceXml(string $fixtureId): string
@@ -116,6 +117,36 @@ final class EInvoicingFixtureLoader
     }
 
     /**
+     * `konfiguration.json` führt die Kontenliste und die Statuswerte "bezahlt"
+     * als JSON-Listen. Die Erzeugung erhält sie in der Form, in der Contao sie
+     * in `localconfig.php` speichert: die Kontenliste als JSON-Text (leere
+     * Liste als leerer Text, wie der `save_callback` sie speichert), die
+     * Statuswerte serialisiert wie jede Mehrfachauswahl in `DC_File`.
+     *
+     * @param array<string, mixed> $shopSettings
+     *
+     * @return array<string, mixed>
+     */
+    private static function withStoredListValues(array $shopSettings): array
+    {
+        $sellerAccounts = $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] ?? null;
+
+        if (is_array($sellerAccounts)) {
+            $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] = $sellerAccounts === []
+                ? ''
+                : json_encode($sellerAccounts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        }
+
+        $paidStatusValues = $shopSettings[EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD] ?? null;
+
+        if (is_array($paidStatusValues)) {
+            $shopSettings[EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD] = serialize($paidStatusValues);
+        }
+
+        return $shopSettings;
+    }
+
+    /**
      * @param array<int|string, mixed> $records
      *
      * @return array<string, mixed>
@@ -126,60 +157,4 @@ final class EInvoicingFixtureLoader
 
         return is_array($firstRecord) ? $firstRecord : [];
     }
-
-    /**
-     * @param array<string, mixed> $orderSnapshot
-     * @param array<string, mixed> $shopSettings
-     * @param array<string, mixed> $paymentMethod
-     * @param array<string, mixed> $shippingMethod
-     * @param array<int|string, array<string, mixed>> $taxRates
-     *
-     * @return array<string, mixed>
-     */
-    private static function enrichOrderSnapshot(
-        array $orderSnapshot,
-        array $shopSettings,
-        array $paymentMethod,
-        array $shippingMethod,
-        array $taxRates,
-    ): array {
-        $taxContext = EInvoicingTaxResolver::resolveSnapshotTaxContextFromOrder($orderSnapshot, $shopSettings);
-        $orderSnapshot[EInvoicingSnapshotFields::ORDER_TAX_COUNTRY_ORDER_KEY] = $taxContext['taxCountry'];
-        $orderSnapshot[EInvoicingSnapshotFields::ORDER_VAT_EXEMPTION_STATUS_ORDER_KEY] = $taxContext['vatExemptionStatus'];
-
-        if (!is_array($orderSnapshot['items'] ?? null)) {
-            return $orderSnapshot;
-        }
-
-        foreach ($orderSnapshot['items'] as $itemKey => $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-
-            $taxClassId = (string) ($item['taxClass'] ?? '');
-            $taxConfiguration = isset($taxRates[$taxClassId]) && is_array($taxRates[$taxClassId])
-                ? $taxRates[$taxClassId]
-                : [];
-            $taxCategory = EInvoicingTaxResolver::resolveTaxCategory(
-                is_scalar($taxConfiguration[EInvoicingSnapshotFields::TAX_CONFIGURATION_CATEGORY_FIELD] ?? null)
-                    ? (string) $taxConfiguration[EInvoicingSnapshotFields::TAX_CONFIGURATION_CATEGORY_FIELD]
-                    : null,
-                is_numeric($item['taxPercentage'] ?? null) ? (float) $item['taxPercentage'] : null,
-                $taxContext
-            );
-
-            if (!is_array($item['extendedInfo'] ?? null)) {
-                $item['extendedInfo'] = [];
-            }
-
-            if ($taxCategory !== null) {
-                $item['extendedInfo'][EInvoicingSnapshotFields::ITEM_TAX_CATEGORY_CODE] = $taxCategory;
-            }
-
-            $orderSnapshot['items'][$itemKey] = $item;
-        }
-
-        return $orderSnapshot;
-    }
-
 }

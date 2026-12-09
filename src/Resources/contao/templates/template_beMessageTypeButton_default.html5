@@ -1,13 +1,21 @@
 <?php
 	$blnAlreadySent = in_array($this->messageType['id'], $this->arrOrder['messageTypesSent']);
+	$blnSendingFailed = !empty($this->failureDescriptions);
 ?>
-<?php if (!$this->isAjax): ?><div class="messageIconContainer"><?php endif; ?>
-	<div class="messageIcon <?php echo $this->messageType['alias']; ?> <?php echo $this->messageType['sendWhen']; ?><?php echo $blnAlreadySent ? ' alreadySent' : ''; ?>">
-		<?php if ($this->messageType['sendWhen'] == 'manual' && !$blnAlreadySent): ?>
+<?php if (!$this->isAjax) { ?><div class="messageIconContainer"><?php } ?>
+	<div class="messageIcon <?php echo $this->messageType['alias']; ?> <?php echo $this->messageType['sendWhen']; ?><?php echo $blnAlreadySent ? ' alreadySent' : ''; ?><?php echo $blnSendingFailed ? ' sendingFailed' : ''; ?>">
+		<?php if ($this->messageType['sendWhen'] == 'manual' && !$blnAlreadySent) { ?>
 			<a onclick="return ls_shop_backend.sendOrderMessage(this.getParent('.messageIconContainer'), <?php echo $this->messageType['id']; ?>, <?php echo $this->arrOrder['id']; ?>)" href="<?php echo $this->addToUrl("&messageTypeID=".$this->messageType['id']."&orderID=".$this->arrOrder['id']); ?>">
-		<?php endif; ?>
+		<?php } ?>
 		<?php echo $this->messageType['multilanguage']['title']; ?>
-		<?php if ($this->messageType['sendWhen'] == 'manual' && !$blnAlreadySent): ?></a><?php endif;
+		<?php if ($this->messageType['sendWhen'] == 'manual' && !$blnAlreadySent) { ?></a><?php }
 		?>
 	</div>
-<?php if (!$this->isAjax): ?></div><?php endif; ?>
+	<?php if ($blnSendingFailed) { ?>
+		<ul class="messageSendingFailures">
+			<?php foreach ($this->failureDescriptions as $strFailureDescription) { ?>
+				<li><?php echo \Contao\StringUtil::specialchars($strFailureDescription); ?></li>
+			<?php } ?>
+		</ul>
+	<?php } ?>
+<?php if (!$this->isAjax) { ?></div><?php } ?>

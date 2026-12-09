@@ -3,13 +3,19 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\Tests\Support;
 
+use Contao\BackendUser;
 use Contao\Config;
 use Contao\CoreBundle\Framework\Adapter;
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Contao\System;
+use DateTimeImmutable;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMerchantNotificationThrottle;
 use Merconis\Core\ls_shop_languageHelper;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
 
 /**
  * Ersetzt `System::loadLanguageFile()` in Unit-Tests. Lädt die
@@ -129,5 +135,28 @@ final class EInvoicingFailureTestSupport
             });
 
         return $framework;
+    }
+
+    /**
+     * Drosselung der Händlerbenachrichtigung mit einem Cache im Speicher und
+     * steuerbarer Uhr.
+     */
+    public static function createNotificationThrottle(?ClockInterface $clock = null): EInvoicingMerchantNotificationThrottle
+    {
+        return new EInvoicingMerchantNotificationThrottle(
+            new ArrayAdapter(),
+            $clock ?? new MockClock(new DateTimeImmutable('2026-12-03 10:00:00'))
+        );
+    }
+
+    /**
+     * Angemeldeter Backend-Benutzer mit der angegebenen Sprache.
+     */
+    public static function createBackendUser(string $language): BackendUser
+    {
+        $backendUser = (new \ReflectionClass(BackendUser::class))->newInstanceWithoutConstructor();
+        $backendUser->language = $language;
+
+        return $backendUser;
     }
 }

@@ -17,6 +17,8 @@ final class BundleAutoloaderUsageTest extends TestCase
 {
     private const AUTOLOADER_REFERENCE_PATTERN = '/autoload\.php/i';
 
+    private const EINVOICE_SCRIPT_RELATIVE_PATH = 'pcf-migrations/002-deploy-dynamic-attachment-einvoice-script/dynamicAttachment_einvoice_01.php';
+
     public function testSourceCodeDoesNotReferenceAutoloader(): void
     {
         $sourceFilePaths = $this->collectPhpFilePathsRecursively($this->getBundleRootPath() . '/src');
@@ -27,10 +29,12 @@ final class BundleAutoloaderUsageTest extends TestCase
 
     public function testManualMigrationScriptsDoNotReferenceAutoloader(): void
     {
-        $migrationScriptPaths = glob($this->getBundleRootPath() . '/pcf-migrations/*.php');
+        $bundleRootPath = $this->getBundleRootPath();
+        $migrationScriptPaths = $this->collectPhpFilePathsRecursively($bundleRootPath . '/pcf-migrations');
 
-        self::assertIsArray($migrationScriptPaths);
-        self::assertNotSame([], $migrationScriptPaths);
+        // Die Scripts liegen in Unterordnern der jeweiligen Migration; ohne rekursive Suche
+        // bliebe das E-Rechnungs-Script ungeprüft.
+        self::assertContains($bundleRootPath . '/' . self::EINVOICE_SCRIPT_RELATIVE_PATH, $migrationScriptPaths);
         self::assertSame([], $this->findFilePathsReferencingAutoloader($migrationScriptPaths));
     }
 

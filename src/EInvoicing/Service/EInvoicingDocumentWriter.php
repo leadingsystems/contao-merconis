@@ -5,8 +5,16 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Service;
 
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\EInvoicingGenerationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedXmlDocument;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\GeneratedZugferdDocument;
 
+/**
+ * Legt E-Rechnungsdateien unter dem Dateinamen nach
+ * `spec/product/27-e-invoicing.md`, Abschnitt 3.5, ab. Liegt im
+ * Zielverzeichnis bereits eine gleichnamige Datei, erhält die neue Datei
+ * vor der Endung das Suffix `-<acht Hexadezimalzeichen>`; die vorhandene
+ * Datei bleibt unverändert.
+ */
 final class EInvoicingDocumentWriter
 {
     public function __construct(
@@ -14,6 +22,11 @@ final class EInvoicingDocumentWriter
     ) {
     }
 
+    /**
+     * Hybrid-Datei (`invoice-{number}-zugferd.pdf`).
+     *
+     * @throws EInvoicingGenerationException Zielverzeichnis fehlt, ist nicht anlegbar, oder die Datei ist nicht schreibbar
+     */
     public function writePdf(
         GeneratedZugferdDocument $document,
         string $targetDirectory,
@@ -27,16 +40,19 @@ final class EInvoicingDocumentWriter
         );
     }
 
+    /**
+     * Reines CII-XML (`invoice-{number}.xml`).
+     *
+     * @throws EInvoicingGenerationException Zielverzeichnis fehlt, ist nicht anlegbar, oder die Datei ist nicht schreibbar
+     */
     public function writeXml(
-        GeneratedZugferdDocument $document,
+        GeneratedXmlDocument $document,
         string $targetDirectory,
         bool $uniqueFileName = true,
     ): string {
-        $xmlFileName = preg_replace('/\.pdf$/', '.xml', $document->fileName) ?? ($document->fileName . '.xml');
-
         return $this->writeContent(
             $targetDirectory,
-            $xmlFileName,
+            $document->fileName,
             $document->xmlContent,
             $uniqueFileName
         );

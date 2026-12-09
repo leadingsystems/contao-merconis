@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 
 use Contao\CoreBundle\DataContainer\PaletteManipulator;
+use LeadingSystems\MerconisBundle\EInvoicing\Service\PaymentAndHeaderDataResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
 
 /**
@@ -20,7 +21,6 @@ final class EInvoicingDcaHook
 
     private const SHOP_SETTINGS_TABLE = 'tl_lsShopSettings';
     private const MEMBER_TABLE = 'tl_member';
-    private const MEMBER_GROUP_TABLE = 'tl_member_group';
     private const ORDERS_TABLE = 'tl_ls_shop_orders';
     private const PAYMENT_METHODS_TABLE = 'tl_ls_shop_payment_methods';
     private const PRODUCT_TABLE = 'tl_ls_shop_product';
@@ -43,10 +43,6 @@ final class EInvoicingDcaHook
 
             case self::MEMBER_TABLE:
                 $this->extendMemberDca();
-                return;
-
-            case self::MEMBER_GROUP_TABLE:
-                $this->extendMemberGroupDca();
                 return;
 
             case self::ORDERS_TABLE:
@@ -158,18 +154,18 @@ final class EInvoicingDcaHook
             ],
         ];
 
-        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields']['ls_shop_einvoicingSellerIban'] = [
+        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields'][EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] = [
             'exclude' => true,
-            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, 'ls_shop_einvoicingSellerIban'),
+            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD),
             'inputType' => 'text',
-            'eval' => ['maxlength' => 34, 'tl_class' => 'w50'],
-        ];
-
-        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields']['ls_shop_einvoicingSellerBic'] = [
-            'exclude' => true,
-            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, 'ls_shop_einvoicingSellerBic'),
-            'inputType' => 'text',
-            'eval' => ['maxlength' => 11, 'tl_class' => 'w50'],
+            'eval' => [
+                'decodeEntities' => true,
+                'tl_class' => 'clr merconis-component-autostart--merconisWidgetMultiText',
+                'data-merconis-widget-options' => $this->sellerAccountsWidgetOptions(),
+            ],
+            'save_callback' => [
+                [EInvoicingShopSettingsCallbacks::class, 'validateSellerAccounts'],
+            ],
         ];
 
         $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields']['ls_shop_einvoicingSellerCreditorId'] = [
@@ -177,6 +173,55 @@ final class EInvoicingDcaHook
             'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, 'ls_shop_einvoicingSellerCreditorId'),
             'inputType' => 'text',
             'eval' => ['maxlength' => 35, 'tl_class' => 'w50'],
+        ];
+
+        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields'][EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD] = [
+            'exclude' => true,
+            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD),
+            'inputType' => 'text',
+            'eval' => ['decodeEntities' => true, 'maxlength' => 255, 'tl_class' => 'w50'],
+        ];
+
+        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields'][EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD] = [
+            'exclude' => true,
+            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD),
+            'inputType' => 'text',
+            'eval' => ['decodeEntities' => true, 'tl_class' => 'w50'],
+            'load_callback' => [
+                [EInvoicingShopSettingsCallbacks::class, 'loadRemittanceTemplate'],
+            ],
+            'save_callback' => [
+                [EInvoicingShopSettingsCallbacks::class, 'validateRemittanceTemplate'],
+            ],
+        ];
+
+        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields'][EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD] = [
+            'exclude' => true,
+            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD),
+            'inputType' => 'select',
+            'options' => EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSIONS,
+            'reference' => $this->fieldOptions(self::SHOP_SETTINGS_TABLE, EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD),
+            'eval' => [
+                'includeBlankOption' => true,
+                'blankOptionLabel' => $this->translationNode(
+                    self::SHOP_SETTINGS_TABLE,
+                    [self::TRANSLATION_SCOPE, EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD, 'blankOption'],
+                    ''
+                ),
+                'submitOnChange' => true,
+                'tl_class' => 'clr w50',
+            ],
+            'save_callback' => [
+                [EInvoicingShopSettingsCallbacks::class, 'resetPaidStatusValuesOnDimensionChange'],
+            ],
+        ];
+
+        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields'][EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD] = [
+            'exclude' => true,
+            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD),
+            'inputType' => 'checkbox',
+            'options_callback' => [EInvoicingShopSettingsCallbacks::class, 'getPaidStatusValueOptions'],
+            'eval' => ['multiple' => true, 'tl_class' => 'clr'],
         ];
 
         PaletteManipulator::create()
@@ -190,14 +235,38 @@ final class EInvoicingDcaHook
                     'ls_shop_einvoicingSellerTaxNumber',
                     'ls_shop_einvoicingSellerElectronicAddress',
                     'ls_shop_einvoicingSellerElectronicAddressScheme',
-                    'ls_shop_einvoicingSellerIban',
-                    'ls_shop_einvoicingSellerBic',
+                    EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD,
                     'ls_shop_einvoicingSellerCreditorId',
+                    EInvoicingShopSettingsCallbacks::SELLER_IDENTIFIER_FIELD,
+                    EInvoicingShopSettingsCallbacks::REMITTANCE_TEMPLATE_FIELD,
+                    EInvoicingShopSettingsCallbacks::PAID_STATUS_DIMENSION_FIELD,
+                    EInvoicingShopSettingsCallbacks::PAID_STATUS_VALUES_FIELD,
                 ],
                 self::LEGEND_KEY,
                 PaletteManipulator::POSITION_APPEND
             )
             ->applyToPalette('default', self::SHOP_SETTINGS_TABLE);
+    }
+
+    /**
+     * Optionen des Widgets `merconisWidgetMultiText` für die Kontenliste:
+     * drei Textspalten in fester Reihenfolge IBAN, BIC, Kontoinhaber.
+     */
+    private function sellerAccountsWidgetOptions(): string
+    {
+        $columnLabels = $GLOBALS['TL_LANG'][self::SHOP_SETTINGS_TABLE][self::TRANSLATION_SCOPE]['einvoicingSellerAccountColumns'];
+
+        return json_encode(
+            [
+                'arr_fields' => [
+                    ['type' => 'text', 'label' => $columnLabels['iban']],
+                    ['type' => 'text', 'label' => $columnLabels['bic']],
+                    ['type' => 'text', 'label' => $columnLabels['accountName']],
+                ],
+                'cssClass' => '',
+            ],
+            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+        );
     }
 
     private function extendMemberDca(): void
@@ -233,46 +302,6 @@ final class EInvoicingDcaHook
                 PaletteManipulator::POSITION_APPEND
             )
             ->applyToPalette('default', self::MEMBER_TABLE);
-    }
-
-    private function extendMemberGroupDca(): void
-    {
-        if (isset($GLOBALS['TL_DCA'][self::MEMBER_GROUP_TABLE]['fields']['lsShopEinvoicingPaymentTermsDays'])) {
-            return;
-        }
-
-        $GLOBALS['TL_DCA'][self::MEMBER_GROUP_TABLE]['fields']['lsShopEinvoicingPaymentTermsDays'] = [
-            'exclude' => true,
-            'label' => $this->fieldLabel(self::MEMBER_GROUP_TABLE, 'lsShopEinvoicingPaymentTermsDays'),
-            'inputType' => 'text',
-            'eval' => ['rgxp' => 'digit', 'maxlength' => 5, 'tl_class' => 'w50'],
-            'sql' => "varchar(16) NOT NULL default ''",
-        ];
-
-        $GLOBALS['TL_DCA'][self::MEMBER_GROUP_TABLE]['fields']['lsShopEinvoicingPaymentTermsNote'] = [
-            'exclude' => true,
-            'label' => $this->fieldLabel(self::MEMBER_GROUP_TABLE, 'lsShopEinvoicingPaymentTermsNote'),
-            'inputType' => 'textarea',
-            'eval' => [
-                'rows' => 4,
-                'tl_class' => 'clr',
-                'merconis_multilanguage' => true,
-                'merconis_multilanguage_noTopLinedGroup' => true,
-            ],
-            'sql' => "text NULL",
-        ];
-
-        PaletteManipulator::create()
-            ->addLegend(self::LEGEND_KEY, 'lsShop_legend', PaletteManipulator::POSITION_AFTER)
-            ->addField(
-                [
-                    'lsShopEinvoicingPaymentTermsDays',
-                    'lsShopEinvoicingPaymentTermsNote',
-                ],
-                self::LEGEND_KEY,
-                PaletteManipulator::POSITION_APPEND
-            )
-            ->applyToPalette('default', self::MEMBER_GROUP_TABLE);
     }
 
     private function extendOrdersDca(): void
@@ -318,9 +347,10 @@ final class EInvoicingDcaHook
         $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['einvoicingPaymentTermsDays'] = [
             'exclude' => true,
             'label' => $this->fieldLabel(self::PAYMENT_METHODS_TABLE, 'einvoicingPaymentTermsDays'),
+            'default' => PaymentAndHeaderDataResolver::DEFAULT_TERMS_DAYS_VALUE,
             'inputType' => 'text',
-            'eval' => ['rgxp' => 'digit', 'maxlength' => 5, 'tl_class' => 'w50'],
-            'sql' => "varchar(16) NOT NULL default ''",
+            'eval' => ['mandatory' => true, 'rgxp' => 'digit', 'maxlength' => 5, 'tl_class' => 'w50'],
+            'sql' => "varchar(16) NOT NULL default '0'",
         ];
 
         $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['einvoicingPaymentTermsNote'] = [
@@ -335,6 +365,15 @@ final class EInvoicingDcaHook
             ],
             'sql' => "text NULL",
         ];
+
+        // Core-Feld: Beschriftung und Beschreibung aus den E-Rechnungs-Sprachdateien setzen;
+        // die Core-Sprachdatei bleibt unverändert.
+        if (isset($GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['additionalInfo'])) {
+            $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['additionalInfo']['label'][0] =
+                $GLOBALS['TL_LANG'][self::PAYMENT_METHODS_TABLE][self::TRANSLATION_SCOPE]['additionalInfoLabel'];
+            $GLOBALS['TL_DCA'][self::PAYMENT_METHODS_TABLE]['fields']['additionalInfo']['label'][1] =
+                $GLOBALS['TL_LANG'][self::PAYMENT_METHODS_TABLE][self::TRANSLATION_SCOPE]['additionalInfoExplanation'];
+        }
 
         PaletteManipulator::create()
             ->addLegend(self::LEGEND_KEY, 'steuersatz_legend', PaletteManipulator::POSITION_BEFORE)
@@ -468,7 +507,6 @@ final class EInvoicingDcaHook
         return [
             self::SHOP_SETTINGS_TABLE,
             self::MEMBER_TABLE,
-            self::MEMBER_GROUP_TABLE,
             self::ORDERS_TABLE,
             self::PAYMENT_METHODS_TABLE,
             self::PRODUCT_TABLE,

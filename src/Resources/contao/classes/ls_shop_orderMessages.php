@@ -1,18 +1,36 @@
 <?php
 
 namespace Merconis\Core;
+use Contao\Controller;
+use Contao\CoreBundle\Monolog\ContaoContext;
+use Contao\Email;
+use Contao\Idna;
 use Contao\StringUtil;
+use Contao\System;
+use Contao\Validator;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\InvoiceMessageDispatcher;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchOutcome;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchResult;
 use function LeadingSystems\Helpers\createMultidimensionalArray;
 use function LeadingSystems\Helpers\ls_getFilePathFromVariableSources;
 
 class ls_shop_orderMessages
 {
+	/*
+	 * Auslöser einer Rechnungsnachricht (spec/product/27-e-invoicing.md, Abschnitt 3.9):
+	 * Bei pflichtigen Auslösern geht die Nachricht bei einem Fehler ohne alle
+	 * Rechnungsanhänge hinaus, bei zurückhaltbaren Auslösern wird sie zurückgehalten.
+	 */
+	const INVOICE_MESSAGE_MANDATORY_TRIGGERS = ['asOrderConfirmation', 'asOrderNotice'];
+	const INVOICE_MESSAGE_RETAINABLE_TRIGGERS = ['manual', 'onStatusChangeImmediately', 'onStatusChangeCronHourly', 'onStatusChangeCronDaily'];
+
 	protected $orderID = null;
 	protected $identificationToken = null;
 	protected $findBy = 'alias';
 	protected $ls_language = 'en';
 	
 	protected $arrOrder = null;
+	protected $arrWithdrawal = null;
 	protected $arrMessageModels = null;
 	protected $arrMessageTypes = null;
 
@@ -20,6 +38,9 @@ class ls_shop_orderMessages
 	protected $obj_product = null;
 	
 	protected $counterNr = null;
+
+	/** @var list<MessageDispatchResult> */
+	protected $arrDispatchResults = [];
 	
 	public function __construct($orderID = null, $identificationToken = null, $findBy = null, $language = null, $blnForceOrderRefresh = false, $int_memberId = null, $str_productVariantId = null) {
 		/** @var \PageModel $objPage */
@@ -222,175 +243,593 @@ class ls_shop_orderMessages
 		$this->arrMessageModels = $arrMessageModels;
 	}
 	
-	public function sendMessages() {
+	public function sendMessages()
+	{
 		if (!is_array($this->arrMessageModels)) {
 			return false;
 		}
-		\System::loadLanguageFile('default', $this->arrOrder['customerLanguage'], true);
 
-		$currentMessageTypeID = null;
-		$lastMessageTypeID = null;
+		$this->arrDispatchResults = [];
+		$this->loadMessageLanguageFile($this->arrOrder['customerLanguage']);
+
+		foreach ($this->getMessageModelsGroupedByMessageType() as $messageTypeID => $arrMessageModelsOfType) {
+			if ($this->isInvoiceMessage($messageTypeID, $arrMessageModelsOfType)) {
+				$this->sendInvoiceMessage($messageTypeID, $arrMessageModelsOfType);
+				continue;
+			}
+
+			$this->sendMessagesOfMessageType($messageTypeID, $arrMessageModelsOfType);
+		}
+
+		$this->loadMessageLanguageFile($GLOBALS['TL_LANGUAGE']);
+	}
+
+	/**
+	 * Ergebnis je Nachrichtentyp des letzten Aufrufs von sendMessages() für die
+	 * Rückmeldung an den Aufrufer (ADR 0008, Entscheidung 6). Nachrichtentypen, von
+	 * denen kein Nachrichtenmodell zu versenden war, haben kein Ergebnis.
+	 *
+	 * @return list<MessageDispatchResult>
+	 */
+	public function getDispatchResults()
+	{
+		return $this->arrDispatchResults;
+	}
+
+	protected function loadMessageLanguageFile($strLanguage)
+	{
+		System::loadLanguageFile('default', $strLanguage, true);
+	}
+
+	/**
+	 * @return array<int|string, list<array<string, mixed>>> Nachrichtenmodelle je Nachrichtentyp in der bisherigen Reihenfolge
+	 */
+	protected function getMessageModelsGroupedByMessageType()
+	{
+		$arrMessageModelsByMessageType = [];
 
 		foreach ($this->arrMessageModels as $arrMessageModel) {
-			
-			if (isset($GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage']) && is_array($GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage'])) {
-				foreach ($GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage'] as $mccb) {
-					$objMccb = \System::importStatic($mccb[0]);
-					$arrMessageModel = $calculatedScaledPrice = $objMccb->{$mccb[1]}($arrMessageModel, $this->arrOrder);
-					
-					if (!is_array($arrMessageModel)) {
-						continue 2;
-					}
+			$arrMessageModelsByMessageType[$arrMessageModel['pid']][] = $arrMessageModel;
+		}
+
+		return $arrMessageModelsByMessageType;
+	}
+
+	/**
+	 * Eine Rechnungsnachricht ist der Versand eines Nachrichtentyps für eine Bestellung,
+	 * bei dem mindestens ein zu versendendes Nachrichtenmodell einen dynamischen Anhang hat,
+	 * der sich als Rechnungsanhang erklärt (spec/product/27-e-invoicing.md, Abschnitt 3.9).
+	 * Geprüft wird vor dem Hook und vor der Nummernvergabe über die geladene Script-Klasse.
+	 * Wiederauffüllungs- und Widerrufsnachrichten sind keine Rechnungsnachrichten.
+	 */
+	protected function isInvoiceMessage($messageTypeID, array $arrMessageModelsOfType)
+	{
+		$strTrigger = $this->arrMessageTypes[$messageTypeID]['sendWhen'] ?? '';
+
+		if (
+			$this->arrOrder === null
+			|| !in_array($strTrigger, array_merge(self::INVOICE_MESSAGE_MANDATORY_TRIGGERS, self::INVOICE_MESSAGE_RETAINABLE_TRIGGERS), true)
+		) {
+			return false;
+		}
+
+		foreach ($arrMessageModelsOfType as $arrMessageModel) {
+			foreach ($this->getDynamicAttachmentScripts($arrMessageModel) as $arrDynamicAttachmentScript) {
+				if ($arrDynamicAttachmentScript['className'] !== null && $this->getInvoiceMessageDispatcher()->isInvoiceAttachment($arrDynamicAttachmentScript['className'])) {
+					return true;
 				}
 			}
+		}
 
-			$currentMessageTypeID = $arrMessageModel['pid'];
-			
-			$arrReceiverAddresses = $this->getReceiverAddresses($arrMessageModel);
-			
-			if ($arrReceiverAddresses === null)	{
-				// no receiver address could be determined therefore this message model is being skipped
+		return false;
+	}
+
+	/**
+	 * Einzige Stelle, an der die Versandschleife die E-Rechnungs-Schicht verwendet
+	 * (ADR 0008, Entscheidung 6).
+	 */
+	protected function getInvoiceMessageDispatcher()
+	{
+		return System::getContainer()->get(InvoiceMessageDispatcher::class);
+	}
+
+	/**
+	 * Versand eines Nachrichtentyps ohne Rechnungsanhang: Jedes Nachrichtenmodell wird
+	 * erzeugt und versendet; ein Zustellfehler betrifft nur dieses Modell
+	 * (spec/product/11-messaging-system.md, Abschnitt 5.3).
+	 */
+	protected function sendMessagesOfMessageType($messageTypeID, array $arrMessageModelsOfType)
+	{
+		$blnCounterNrGenerated = false;
+		$intNumDeliveredMessages = 0;
+		$arrDeliveryFailures = [];
+
+		foreach ($arrMessageModelsOfType as $arrMessageModel) {
+			$arrMessageToSend = $this->prepareMessageModelForSending($arrMessageModel);
+
+			if ($arrMessageToSend === null) {
 				continue;
 			}
-			
-			if (!\Validator::isEmail(\Idna::encodeEmail($arrMessageModel['senderAddress']))) {
-				// log an error if the sender address is invalid and then skip this message model
-				\System::log('MERCONIS: message using message model with id '.$arrMessageModel['id'].' and order with order nr '.$this->arrOrder['orderNr'].' could not be sent because sender address "'.$arrMessageModel['senderAddress'].'" is invalid', 'MERCONIS MESSAGES', TL_MERCONIS_ERROR);
-				continue;
-			}
-			
-			if (!$arrMessageModel['useHTML'] && !$arrMessageModel['useRawtext']) {
-				// log an error if neither useHTML nor useRawtext is checked and then skip this message model
-				\System::log('MERCONIS: message using message model with id '.$arrMessageModel['id'].' and order with order nr '.$this->arrOrder['orderNr'].' could not be sent because neither the usage of HTML nor the usage of rawtext is selected', 'MERCONIS MESSAGES', TL_MERCONIS_ERROR);
-				continue;
-			}
-						
+
 			/*
-			 * If this is the first message to be sent for a messageType, i.e. the currentMessageTypeID is not the same
-			 * as the lastMessageTypeID, a new counter nr is being generated (if necessary),
+			 * Die Zählernummer wird für das erste zu versendende Nachrichtenmodell des Typs
+			 * erzeugt; alle Modelle des Typs erhalten dieselbe Nummer.
 			 */
-			if ($currentMessageTypeID != $lastMessageTypeID) {
-				$this->generateNewCounterNr($currentMessageTypeID);
+			if (!$blnCounterNrGenerated) {
+				$this->generateNewCounterNr($messageTypeID);
+				$blnCounterNrGenerated = true;
 			}
-			$lastMessageTypeID = $currentMessageTypeID;
-			
-			if ($arrMessageModel['useHTML']) {
-				$objTemplate_emailHTML = new \FrontendTemplate($arrMessageModel['template_html']);
-				if (version_compare(VERSION . '.' . BUILD, '3.3.0', '<')) {
-					$objTemplate_emailHTML->content = \Controller::replaceInsertTags($this->ls_replaceWildcards(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['content_html'])));
-				} else {
-					$objTemplate_emailHTML->content = \Controller::replaceInsertTags($this->ls_replaceWildcards(\StringUtil::insertTagToSrc(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['content_html']))));
+
+			$arrMessageToSendAndSave = $this->renderMessage($arrMessageToSend['messageModel'], $arrMessageToSend['receiverAddresses']);
+			$objEmail = $this->createEmail($arrMessageToSend['messageModel'], $arrMessageToSendAndSave);
+
+			$arrDynamicAttachmentFiles = [];
+			foreach ($this->getDynamicAttachmentScripts($arrMessageToSend['messageModel']) as $arrDynamicAttachmentScript) {
+				if ($arrDynamicAttachmentScript['className'] === null) {
+					continue;
 				}
-				$objTemplate_emailHTML->arrOrder = $this->arrOrder;
-				$objTemplate_emailHTML->arrMessageModel = $arrMessageModel;
-				$objTemplate_emailHTML->counterNr = $this->counterNr;
-			}
-			
-			if ($arrMessageModel['useRawtext']) {
-				$objTemplate_rawtext = new \FrontendTemplate($arrMessageModel['template_rawtext']);
-				$objTemplate_rawtext->content = \Controller::replaceInsertTags($this->ls_replaceWildcards(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['content_rawtext'])));
-				$objTemplate_rawtext->arrOrder = $this->arrOrder;
-				$objTemplate_rawtext->arrMessageModel = $arrMessageModel;
-				$objTemplate_rawtext->counterNr = $this->counterNr;
-			}
-			
-			$arrMessageToSendAndSave = array(
-				'tstamp' => time(),
-				'orderID' => $this->orderID ?: 0,
-				'orderNr' => $this->arrOrder['orderNr'],
-				'messageTypeAlias' => $this->arrMessageTypes[$arrMessageModel['pid']]['alias'],
-				'messageTypeID' => $currentMessageTypeID,
-				'messageModelID' => $arrMessageModel['id'],
-				'counterNr' => $this->counterNr,
-				'senderName' => html_entity_decode($arrMessageModel['multilanguage']['senderName']),
-				'senderAddress' => $arrMessageModel['senderAddress'],
-				'receiverMainAddress' => $arrReceiverAddresses['main'],
-				'receiverBccAddress' => $arrReceiverAddresses['bcc'],
-				'subject' => html_entity_decode($this->ls_replaceWildcards(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['subject']))),
-				'bodyHTML' => $arrMessageModel['useHTML'] ? $objTemplate_emailHTML->parse() : '',
-				'bodyRawtext' => $arrMessageModel['useRawtext'] ? $objTemplate_rawtext->parse() : '',
-				'dynamicPdfAttachmentPaths' => StringUtil::deserialize($arrMessageModel['multilanguage']['dynamicAttachments']),
-				'attachmentPaths' => StringUtil::deserialize($arrMessageModel['multilanguage']['attachments'])
-			);
-				
-			$objEmail = new \Email();
-			$objEmail->embedImages = !$arrMessageModel['externalImages'];
-			$objEmail->from = $arrMessageToSendAndSave['senderAddress'];
-			$objEmail->fromName = $arrMessageToSendAndSave['senderName'];
-			$objEmail->subject = $arrMessageToSendAndSave['subject'];
-			
-			// Dynamic PDF attachments
-			$arrTmpGeneratedDynamicAttachmentFiles = array();
-			if (is_array($arrMessageToSendAndSave['dynamicPdfAttachmentPaths']) && count($arrMessageToSendAndSave['dynamicPdfAttachmentPaths']) > 0) {
 
-				foreach ($arrMessageToSendAndSave['dynamicPdfAttachmentPaths'] as $strDynamicAttachmentFile) {
-					$strDynamicAttachmentFile = ls_getFilePathFromVariableSources($strDynamicAttachmentFile);
-					/*
-					 * Use the possibly given dynamicAttachmentFile(s) to create a pdf file
-					 * and use this file as attachments
-					 */
-					if (file_exists(TL_ROOT.'/'.$strDynamicAttachmentFile)) {
-						require_once(TL_ROOT.'/'.$strDynamicAttachmentFile);
+				$strDynamicAttachmentFile = $this->generateDynamicAttachment($arrDynamicAttachmentScript, $arrMessageToSend['messageModel']);
 
-						// The class name of the dynamicAttachmentFile must match it's filename without the suffix
-						$dynamicAttachmentClassName = 'Merconis\Core\\'.preg_replace('/(^.*\/)([^\/\.]*)(\.php$)/', '\\2', $strDynamicAttachmentFile);
-	
-						/*
-						 * The __constructor function of the dynamicAttachmentClass has to take the order array as an argument
-						 * and it has to return the file path of the saved file so that it can be attached to the email object
-						 * directly.
-						 */
-						$objDynamicAttachment = new $dynamicAttachmentClassName($this->arrOrder, $this->counterNr, createMultidimensionalArray(\LeadingSystems\Helpers\createOneDimensionalArrayFromTwoDimensionalArray(json_decode($arrMessageModel['flex_parameters'])), 2, 1));
-						$dynamicAttachmentSavedFilename = $objDynamicAttachment->parse();
-						
-						if ($dynamicAttachmentSavedFilename && file_exists(TL_ROOT.'/'.$dynamicAttachmentSavedFilename)) {
-							$objEmail->attachFile(TL_ROOT.'/'.$dynamicAttachmentSavedFilename);
-							$arrTmpGeneratedDynamicAttachmentFiles[] = $dynamicAttachmentSavedFilename;
+				if ($strDynamicAttachmentFile !== null) {
+					$arrDynamicAttachmentFiles[] = $strDynamicAttachmentFile;
+				}
+			}
+
+			$strDeliveryFailure = $this->deliverAndSaveMessage($messageTypeID, $arrMessageToSend['messageModel'], $objEmail, $arrMessageToSendAndSave, $arrDynamicAttachmentFiles);
+
+			if ($strDeliveryFailure === null) {
+				$intNumDeliveredMessages++;
+			} else {
+				$arrDeliveryFailures[] = $strDeliveryFailure;
+			}
+		}
+
+		if (!$blnCounterNrGenerated) {
+			return;
+		}
+
+		$this->arrDispatchResults[] = new MessageDispatchResult(
+			(int) $messageTypeID,
+			false,
+			false,
+			$intNumDeliveredMessages > 0 ? MessageDispatchOutcome::SENT : MessageDispatchOutcome::NOT_DELIVERED,
+			$this->counterNr === null ? null : (string) $this->counterNr,
+			[],
+			$arrDeliveryFailures
+		);
+	}
+
+	/**
+	 * Versand einer Rechnungsnachricht (spec/product/27-e-invoicing.md, Abschnitt 3.9):
+	 * Rechnungsdatensatz ermitteln und prüfen (Schritt 1), Nummer vergeben (Schritt 2),
+	 * alle Anhänge aller Modelle erzeugen (Schritt 3), prüfen (Schritt 4) und alle Modelle
+	 * versenden oder keines (Schritt 5). Erzeugte Dateien eines nicht versendeten oder
+	 * nicht zugestellten Typs löscht die Versandschleife (ADR 0008, Entscheidung 7).
+	 */
+	protected function sendInvoiceMessage($messageTypeID, array $arrMessageModelsOfType)
+	{
+		$objDispatcher = $this->getInvoiceMessageDispatcher();
+		$blnMandatoryTrigger = in_array($this->arrMessageTypes[$messageTypeID]['sendWhen'], self::INVOICE_MESSAGE_MANDATORY_TRIGGERS, true);
+
+		/*
+		 * Schritt 1; der Versandkontext besteht bereits für den Hook, damit die
+		 * Platzhalter ab dem Rechnungsdatum des Datensatzes rechnen.
+		 */
+		$objInvoiceDispatch = $objDispatcher->begin($this->arrOrder, (int) $messageTypeID, $blnMandatoryTrigger, $this->arrMessageTypes[$messageTypeID]['sendWhen'] === 'manual');
+
+		try {
+			$arrMessagesToSend = [];
+			foreach ($arrMessageModelsOfType as $arrMessageModel) {
+				$arrMessageToSend = $this->prepareMessageModelForSending($arrMessageModel);
+
+				if ($arrMessageToSend !== null) {
+					$arrMessagesToSend[] = $arrMessageToSend;
+				}
+			}
+
+			if (!count($arrMessagesToSend)) {
+				$objDispatcher->reportFailures($objInvoiceDispatch, $this->arrOrder, null);
+				return;
+			}
+
+			/*
+			 * Scheitert Schritt 1 bei einem zurückhaltbaren Auslöser, wird keine Nummer vergeben.
+			 */
+			if ($objInvoiceDispatch->hasFailures() && !$blnMandatoryTrigger) {
+				$this->completeInvoiceMessage($objInvoiceDispatch, MessageDispatchOutcome::HELD_BACK, []);
+				return;
+			}
+
+			// Schritt 2
+			$this->generateNewCounterNr($messageTypeID);
+			$objDispatcher->assignInvoiceNumber($objInvoiceDispatch, $this->counterNr);
+
+			// Schritt 3
+			$arrPreparedMessages = [];
+			$arrGeneratedFiles = [];
+			foreach ($arrMessagesToSend as $arrMessageToSend) {
+				$arrMessageToSendAndSave = $this->renderMessage($arrMessageToSend['messageModel'], $arrMessageToSend['receiverAddresses']);
+				$arrDynamicAttachmentFiles = [];
+
+				if ($objInvoiceDispatch->canGenerateAttachments()) {
+					foreach ($this->getDynamicAttachmentScripts($arrMessageToSend['messageModel']) as $arrDynamicAttachmentScript) {
+						$strDynamicAttachmentFile = $objDispatcher->runAttachment(
+							$objInvoiceDispatch,
+							$arrDynamicAttachmentScript['file'],
+							function () use ($arrDynamicAttachmentScript, $arrMessageToSend) {
+								if ($arrDynamicAttachmentScript['className'] === null) {
+									return null;
+								}
+
+								return $this->generateDynamicAttachment($arrDynamicAttachmentScript, $arrMessageToSend['messageModel']);
+							}
+						);
+
+						if ($strDynamicAttachmentFile !== null) {
+							$arrDynamicAttachmentFiles[] = $strDynamicAttachmentFile;
+							$arrGeneratedFiles[] = $strDynamicAttachmentFile;
 						}
 					}
 				}
+
+				$arrPreparedMessages[] = [
+					'messageModel' => $arrMessageToSend['messageModel'],
+					'messageToSendAndSave' => $arrMessageToSendAndSave,
+					'dynamicAttachmentFiles' => $arrDynamicAttachmentFiles,
+				];
 			}
 
-			$arrMessageToSendAndSave['dynamicPdfAttachmentPaths'] = $arrTmpGeneratedDynamicAttachmentFiles;
-			
-			// Attachments
-			if (is_array($arrMessageToSendAndSave['attachmentPaths']) && count($arrMessageToSendAndSave['attachmentPaths']) > 0) {
-				foreach ($arrMessageToSendAndSave['attachmentPaths'] as $strAttachment) {
-					$strAttachment = ls_getFilePathFromVariableSources($strAttachment);
-					if ($strAttachment && file_exists(TL_ROOT.'/'.$strAttachment)) {
-						$objEmail->attachFile(TL_ROOT . '/' . $strAttachment);
-					}
+			// Schritt 4
+			$objDispatcher->verifyAttachments($objInvoiceDispatch);
+
+			if ($objInvoiceDispatch->hasFailures()) {
+				$this->deleteGeneratedFiles($arrGeneratedFiles);
+				$arrGeneratedFiles = [];
+
+				if (!$blnMandatoryTrigger) {
+					$this->completeInvoiceMessage($objInvoiceDispatch, MessageDispatchOutcome::HELD_BACK, []);
+					return;
+				}
+
+				/*
+				 * Pflichtiger Auslöser: Die Nachricht geht ohne alle Rechnungsanhänge hinaus.
+				 */
+				foreach (array_keys($arrPreparedMessages) as $intPreparedMessageIndex) {
+					$arrPreparedMessages[$intPreparedMessageIndex]['dynamicAttachmentFiles'] = [];
 				}
 			}
-			
-			if ($arrMessageModel['useHTML']) {
-				$objEmail->html = \Controller::convertRelativeUrls($arrMessageToSendAndSave['bodyHTML']);
+
+			// Schritt 5
+			$intNumDeliveredMessages = 0;
+			$arrDeliveryFailures = [];
+			foreach ($arrPreparedMessages as $arrPreparedMessage) {
+				$strDeliveryFailure = $this->deliverAndSaveMessage(
+					$messageTypeID,
+					$arrPreparedMessage['messageModel'],
+					$this->createEmail($arrPreparedMessage['messageModel'], $arrPreparedMessage['messageToSendAndSave']),
+					$arrPreparedMessage['messageToSendAndSave'],
+					$arrPreparedMessage['dynamicAttachmentFiles']
+				);
+
+				if ($strDeliveryFailure === null) {
+					$intNumDeliveredMessages++;
+				} else {
+					$arrDeliveryFailures[] = $strDeliveryFailure;
+				}
 			}
-			
-			if ($arrMessageModel['useRawtext']) {
-				$objEmail->text = $arrMessageToSendAndSave['bodyRawtext'];
+
+			/*
+			 * Ohne zugestelltes Modell gilt dasselbe wie beim Zurückhalten, auch bei pflichtigen
+			 * Auslösern; ist mindestens ein Modell zugestellt, bleiben Dateien und Nummer.
+			 */
+			if (!$intNumDeliveredMessages) {
+				$this->deleteGeneratedFiles($arrGeneratedFiles);
+				$objOutcome = MessageDispatchOutcome::NOT_DELIVERED;
+			} else {
+				$objOutcome = $objInvoiceDispatch->hasFailures() ? MessageDispatchOutcome::SENT_WITHOUT_INVOICE_ATTACHMENTS : MessageDispatchOutcome::SENT;
 			}
-			
-			if ($arrMessageToSendAndSave['receiverBccAddress']) {
-				$objEmail->sendBcc($arrMessageToSendAndSave['receiverBccAddress']);
-			}
-			
-			try {
-				$objEmail->sendTo($arrMessageToSendAndSave['receiverMainAddress']);
-				\System::log('MERCONIS: message sent for order with order nr '.$this->arrOrder['orderNr'].' using message model with id '.$arrMessageModel['id'], 'MERCONIS MESSAGES', TL_MERCONIS_MESSAGES);
-			} catch (\Exception $e) {
-				\System::log('MERCONIS: Swift Exception, message "'.$this->arrMessageTypes[$arrMessageModel['pid']]['alias'].'" for order with order nr '.$this->arrOrder['orderNr'].' using message model with id '.$arrMessageModel['id'].' could not be sent ('.StringUtil::standardize($e->getMessage()).')', 'MERCONIS MESSAGES', TL_MERCONIS_MESSAGES);
-			}
-			
-			$this->writeDispatchDate($currentMessageTypeID);
-			
-			$this->saveSentMessage($arrMessageToSendAndSave);
+
+			$this->completeInvoiceMessage($objInvoiceDispatch, $objOutcome, $arrDeliveryFailures);
+		} finally {
+			$objDispatcher->end($objInvoiceDispatch);
 		}
-		\System::loadLanguageFile('default', $GLOBALS['TL_LANGUAGE'], true);
+	}
+
+	/**
+	 * Ergebnis einer Rechnungsnachricht festhalten und ihre Fehler einmal je Versandvorgang mit
+	 * dem Ausgang melden (spec/product/27-e-invoicing.md, Abschnitte 3.6 und 3.9).
+	 *
+	 * @param list<string> $arrDeliveryFailures Meldungen der gescheiterten Versandaufrufe
+	 */
+	protected function completeInvoiceMessage($objInvoiceDispatch, MessageDispatchOutcome $objOutcome, array $arrDeliveryFailures)
+	{
+		$objDispatcher = $this->getInvoiceMessageDispatcher();
+		$objDispatchResult = $objDispatcher->complete($objInvoiceDispatch, $objOutcome, $arrDeliveryFailures);
+		$objDispatcher->reportFailures($objInvoiceDispatch, $this->arrOrder, $objDispatchResult);
+		$this->arrDispatchResults[] = $objDispatchResult;
+	}
+
+	/**
+	 * Rückmeldung im Backend je Nachrichtentyp des letzten Aufrufs von sendMessages() in der
+	 * Sprache des Backend-Benutzers (spec/product/27-e-invoicing.md, Abschnitt 3.9;
+	 * spec/product/11-messaging-system.md, Abschnitt 5.3). Enthalten sind nur Nachrichtentypen,
+	 * deren Versand einen Fehler hatte.
+	 *
+	 * @return array<int, array{outcome: string, headline: string, descriptions: list<string>}> je ID des Nachrichtentyps
+	 */
+	public function getBackendFeedback()
+	{
+		$arrBackendFeedback = [];
+
+		foreach ($this->arrDispatchResults as $objDispatchResult) {
+			$arrFeedback = $this->getInvoiceMessageDispatcher()->describeForBackend($objDispatchResult, (string) $this->arrOrder['orderNr']);
+
+			if ($arrFeedback !== null) {
+				$arrBackendFeedback[$objDispatchResult->messageTypeId] = $arrFeedback;
+			}
+		}
+
+		return $arrBackendFeedback;
+	}
+
+	/**
+	 * Hook "beforeSendingOrderMessage" und Prüfung von Empfänger, Absender und Inhalt.
+	 *
+	 * @return array{messageModel: array<string, mixed>, receiverAddresses: array{main: string, bcc: ?string}}|null null, wenn das Modell übersprungen wird
+	 */
+	protected function prepareMessageModelForSending($arrMessageModel)
+	{
+		if (isset($GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage']) && is_array($GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage'])) {
+			foreach ($GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage'] as $mccb) {
+				$objMccb = System::importStatic($mccb[0]);
+				$arrMessageModel = $objMccb->{$mccb[1]}($arrMessageModel, $this->arrOrder);
+
+				if (!is_array($arrMessageModel)) {
+					return null;
+				}
+			}
+		}
+
+		$arrReceiverAddresses = $this->getReceiverAddresses($arrMessageModel);
+
+		if ($arrReceiverAddresses === null)	{
+			// no receiver address could be determined therefore this message model is being skipped
+			return null;
+		}
+
+		if (!Validator::isEmail(Idna::encodeEmail($arrMessageModel['senderAddress']))) {
+			// log an error if the sender address is invalid and then skip this message model
+			System::getContainer()->get('monolog.logger.contao')->info('MERCONIS: message using message model with id '.$arrMessageModel['id'].' and order with order nr '.$this->arrOrder['orderNr'].' could not be sent because sender address "'.$arrMessageModel['senderAddress'].'" is invalid', ['contao' => new ContaoContext('MERCONIS MESSAGES', TL_MERCONIS_ERROR)]);
+			return null;
+		}
+
+		if (!$arrMessageModel['useHTML'] && !$arrMessageModel['useRawtext']) {
+			// log an error if neither useHTML nor useRawtext is checked and then skip this message model
+			System::getContainer()->get('monolog.logger.contao')->info('MERCONIS: message using message model with id '.$arrMessageModel['id'].' and order with order nr '.$this->arrOrder['orderNr'].' could not be sent because neither the usage of HTML nor the usage of rawtext is selected', ['contao' => new ContaoContext('MERCONIS MESSAGES', TL_MERCONIS_ERROR)]);
+			return null;
+		}
+
+		return [
+			'messageModel' => $arrMessageModel,
+			'receiverAddresses' => $arrReceiverAddresses,
+		];
+	}
+
+	/**
+	 * Betreff und Inhalte mit der aktuellen Zählernummer; die Pfade der dynamischen
+	 * Anhänge setzt deliverAndSaveMessage().
+	 *
+	 * @return array<string, mixed> Daten der gesendeten Nachricht in der Spaltenreihenfolge von saveSentMessage()
+	 */
+	protected function renderMessage($arrMessageModel, $arrReceiverAddresses)
+	{
+		if ($arrMessageModel['useHTML']) {
+			$objTemplate_emailHTML = new \FrontendTemplate($arrMessageModel['template_html']);
+			if (version_compare(VERSION . '.' . BUILD, '3.3.0', '<')) {
+				$objTemplate_emailHTML->content = \Controller::replaceInsertTags($this->ls_replaceWildcards(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['content_html'])));
+			} else {
+				$objTemplate_emailHTML->content = \Controller::replaceInsertTags($this->ls_replaceWildcards(\StringUtil::insertTagToSrc(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['content_html']))));
+			}
+			$objTemplate_emailHTML->arrOrder = $this->arrOrder;
+			$objTemplate_emailHTML->arrMessageModel = $arrMessageModel;
+			$objTemplate_emailHTML->counterNr = $this->counterNr;
+		}
+
+		if ($arrMessageModel['useRawtext']) {
+			$objTemplate_rawtext = new \FrontendTemplate($arrMessageModel['template_rawtext']);
+			$objTemplate_rawtext->content = \Controller::replaceInsertTags($this->ls_replaceWildcards(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['content_rawtext'])));
+			$objTemplate_rawtext->arrOrder = $this->arrOrder;
+			$objTemplate_rawtext->arrMessageModel = $arrMessageModel;
+			$objTemplate_rawtext->counterNr = $this->counterNr;
+		}
+
+		return [
+			'tstamp' => time(),
+			'orderID' => $this->orderID ?: 0,
+			'orderNr' => $this->arrOrder['orderNr'],
+			'messageTypeAlias' => $this->arrMessageTypes[$arrMessageModel['pid']]['alias'],
+			'messageTypeID' => $arrMessageModel['pid'],
+			'messageModelID' => $arrMessageModel['id'],
+			'counterNr' => $this->counterNr,
+			'senderName' => html_entity_decode($arrMessageModel['multilanguage']['senderName']),
+			'senderAddress' => $arrMessageModel['senderAddress'],
+			'receiverMainAddress' => $arrReceiverAddresses['main'],
+			'receiverBccAddress' => $arrReceiverAddresses['bcc'],
+			'subject' => html_entity_decode($this->ls_replaceWildcards(\Controller::replaceInsertTags($arrMessageModel['multilanguage']['subject']))),
+			'bodyHTML' => $arrMessageModel['useHTML'] ? $objTemplate_emailHTML->parse() : '',
+			'bodyRawtext' => $arrMessageModel['useRawtext'] ? $objTemplate_rawtext->parse() : '',
+			'dynamicAttachmentPaths' => [],
+			'attachmentPaths' => StringUtil::deserialize($arrMessageModel['multilanguage']['attachments'])
+		];
+	}
+
+	/**
+	 * E-Mail eines Nachrichtenmodells ohne Anhänge.
+	 */
+	protected function createEmail($arrMessageModel, $arrMessageToSendAndSave)
+	{
+		$objEmail = new Email();
+		$objEmail->embedImages = !$arrMessageModel['externalImages'];
+		$objEmail->from = $arrMessageToSendAndSave['senderAddress'];
+		$objEmail->fromName = $arrMessageToSendAndSave['senderName'];
+		$objEmail->subject = $arrMessageToSendAndSave['subject'];
+
+		if ($arrMessageModel['useHTML']) {
+			$objEmail->html = Controller::convertRelativeUrls($arrMessageToSendAndSave['bodyHTML']);
+		}
+
+		if ($arrMessageModel['useRawtext']) {
+			$objEmail->text = $arrMessageToSendAndSave['bodyRawtext'];
+		}
+
+		if ($arrMessageToSendAndSave['receiverBccAddress']) {
+			$objEmail->sendBcc($arrMessageToSendAndSave['receiverBccAddress']);
+		}
+
+		return $objEmail;
+	}
+
+	/**
+	 * Dynamische Anhänge des Nachrichtenmodells. Vorhandene Script-Dateien werden geladen,
+	 * damit ihre Klasse vor der Instanziierung prüfbar ist; für eine fehlende Datei ist
+	 * die Klasse null.
+	 *
+	 * @return list<array{file: string, className: ?string}>
+	 */
+	protected function getDynamicAttachmentScripts($arrMessageModel)
+	{
+		$str_projectDir = System::getContainer()->getParameter('kernel.project_dir');
+		$arrDynamicAttachmentScripts = [];
+		$arrDynamicAttachmentFiles = StringUtil::deserialize($arrMessageModel['multilanguage']['dynamicAttachments'] ?? null);
+
+		if (!is_array($arrDynamicAttachmentFiles)) {
+			return $arrDynamicAttachmentScripts;
+		}
+
+		foreach ($arrDynamicAttachmentFiles as $strDynamicAttachmentFile) {
+			$strDynamicAttachmentFile = (string) ls_getFilePathFromVariableSources($strDynamicAttachmentFile);
+
+			if (!is_file($str_projectDir.'/'.$strDynamicAttachmentFile)) {
+				$arrDynamicAttachmentScripts[] = ['file' => $strDynamicAttachmentFile, 'className' => null];
+				continue;
+			}
+
+			require_once($str_projectDir.'/'.$strDynamicAttachmentFile);
+
+			// The class name of the dynamicAttachmentFile must match it's filename without the suffix
+			$arrDynamicAttachmentScripts[] = [
+				'file' => $strDynamicAttachmentFile,
+				'className' => 'Merconis\Core\\'.preg_replace('/(^.*\/)([^\/\.]*)(\.php$)/', '\\2', $strDynamicAttachmentFile),
+			];
+		}
+
+		return $arrDynamicAttachmentScripts;
+	}
+
+	/**
+	 * The __constructor function of the dynamicAttachmentClass has to take the order array as an argument
+	 * and it has to return the file path of the saved file so that it can be attached to the email object
+	 * directly.
+	 *
+	 * @param array{file: string, className: string} $arrDynamicAttachmentScript
+	 *
+	 * @return string|null Pfad der erzeugten Datei relativ zum Projektverzeichnis
+	 */
+	protected function generateDynamicAttachment($arrDynamicAttachmentScript, $arrMessageModel)
+	{
+		$str_projectDir = System::getContainer()->getParameter('kernel.project_dir');
+		$dynamicAttachmentClassName = $arrDynamicAttachmentScript['className'];
+
+		$objDynamicAttachment = new $dynamicAttachmentClassName($this->arrOrder, $this->counterNr, createMultidimensionalArray(\LeadingSystems\Helpers\createOneDimensionalArrayFromTwoDimensionalArray(json_decode($arrMessageModel['flex_parameters'])), 2, 1));
+		$dynamicAttachmentSavedFilename = $objDynamicAttachment->parse();
+
+		if ($dynamicAttachmentSavedFilename && file_exists($str_projectDir.'/'.$dynamicAttachmentSavedFilename)) {
+			return $dynamicAttachmentSavedFilename;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Hängt die Dateien an, versendet das Nachrichtenmodell und speichert es als gesendete
+	 * Nachricht. Meldet der Versandaufruf einen Fehler, wird er auf Stufe error protokolliert;
+	 * für dieses Modell werden weder Versandzeitpunkt noch gesendete Nachricht gespeichert
+	 * (spec/product/11-messaging-system.md, Abschnitt 5.3).
+	 *
+	 * @param list<string> $arrDynamicAttachmentFiles
+	 *
+	 * @return string|null Meldung des gescheiterten Versandaufrufs; null bei Zustellung
+	 */
+	protected function deliverAndSaveMessage($messageTypeID, $arrMessageModel, Email $objEmail, $arrMessageToSendAndSave, $arrDynamicAttachmentFiles)
+	{
+		$str_projectDir = System::getContainer()->getParameter('kernel.project_dir');
+
+		foreach ($arrDynamicAttachmentFiles as $strDynamicAttachmentFile) {
+			$objEmail->attachFile($str_projectDir.'/'.$strDynamicAttachmentFile);
+		}
+
+		$arrMessageToSendAndSave['dynamicAttachmentPaths'] = $arrDynamicAttachmentFiles;
+
+		// Attachments
+		if (is_array($arrMessageToSendAndSave['attachmentPaths']) && count($arrMessageToSendAndSave['attachmentPaths']) > 0) {
+			foreach ($arrMessageToSendAndSave['attachmentPaths'] as $strAttachment) {
+				$strAttachment = ls_getFilePathFromVariableSources($strAttachment);
+				if ($strAttachment && file_exists($str_projectDir.'/'.$strAttachment)) {
+					$objEmail->attachFile($str_projectDir . '/' . $strAttachment);
+				}
+			}
+		}
+
+		try {
+			$this->deliverMessage($objEmail, $arrMessageToSendAndSave['receiverMainAddress']);
+		} catch (\Exception $e) {
+			System::getContainer()->get('monolog.logger.contao')->error('MERCONIS: message "'.$this->arrMessageTypes[$messageTypeID]['alias'].'" for order with order nr '.$this->arrOrder['orderNr'].' using message model with id '.$arrMessageModel['id'].' could not be delivered ('.$e->getMessage().')', ['contao' => new ContaoContext('MERCONIS MESSAGES', TL_MERCONIS_ERROR)]);
+
+			return $e->getMessage();
+		}
+
+		System::getContainer()->get('monolog.logger.contao')->info('MERCONIS: message sent for order with order nr '.$this->arrOrder['orderNr'].' using message model with id '.$arrMessageModel['id'], ['contao' => new ContaoContext('MERCONIS MESSAGES', TL_MERCONIS_MESSAGES)]);
+
+		$this->writeDispatchDate($messageTypeID);
+
+		$this->saveSentMessage($arrMessageToSendAndSave);
+
+		return null;
+	}
+
+	/**
+	 * Austauschbare Zustellstelle (Impl 0036): Ein Fehler des Versandaufrufs wird als
+	 * Exception gemeldet.
+	 *
+	 * @throws \Exception Der Versandaufruf meldet einen Fehler
+	 */
+	protected function deliverMessage(Email $objEmail, $strReceiverAddress)
+	{
+		if (!$objEmail->sendTo($strReceiverAddress)) {
+			throw new \RuntimeException('The e-mail has no valid recipient.');
+		}
+	}
+
+	/**
+	 * Löscht erzeugte dynamische Anhänge eines nicht versendeten oder nicht zugestellten
+	 * Nachrichtentyps (ADR 0008, Entscheidung 7).
+	 *
+	 * @param list<string> $arrGeneratedFiles Pfade relativ zum Projektverzeichnis
+	 */
+	protected function deleteGeneratedFiles($arrGeneratedFiles)
+	{
+		$str_projectDir = System::getContainer()->getParameter('kernel.project_dir');
+
+		foreach ($arrGeneratedFiles as $strGeneratedFile) {
+			if (is_file($str_projectDir.'/'.$strGeneratedFile) && !unlink($str_projectDir.'/'.$strGeneratedFile)) {
+				System::getContainer()->get('monolog.logger.contao')->error('MERCONIS: generated file "'.$strGeneratedFile.'" of an unsent message for order with order nr '.$this->arrOrder['orderNr'].' could not be deleted', ['contao' => new ContaoContext('MERCONIS MESSAGES', TL_MERCONIS_ERROR)]);
+			}
+		}
 	}
 
 	protected function saveSentMessage($arrMessageToSave) {
-		$arrMessageToSave['dynamicPdfAttachmentPaths'] = serialize($arrMessageToSave['dynamicPdfAttachmentPaths']);
+		$arrMessageToSave['dynamicAttachmentPaths'] = serialize($arrMessageToSave['dynamicAttachmentPaths']);
 		$arrMessageToSave['attachmentPaths'] = serialize($arrMessageToSave['attachmentPaths']);
 		
 		\Database::getInstance()->prepare("
@@ -409,7 +848,7 @@ class ls_shop_orderMessages
 						`subject` = ?,
 						`bodyHTML` = ?,
 						`bodyRawtext` = ?,
-						`dynamicPdfAttachmentPaths` = ?,
+						`dynamicAttachmentPaths` = ?,
 						`attachmentPaths` = ?
 		")
 		->execute($arrMessageToSave);
@@ -580,13 +1019,13 @@ class ls_shop_orderMessages
 		
 		$blnAddressInvalid = false;
 		
-		if ($arrReceiverAddresses['main'] && !\Validator::isEmail(\Idna::encodeEmail($arrReceiverAddresses['main']))) {
+		if ($arrReceiverAddresses['main'] && !Validator::isEmail(Idna::encodeEmail($arrReceiverAddresses['main']))) {
 			// log an error if the address is invalid
 			\System::log('MERCONIS: message using message model with id '.$arrMessageModel['id'].' and order with order nr '.$this->arrOrder['orderNr'].' could not be sent because main receiver address "'.$arrReceiverAddresses['main'].'" is invalid', 'MERCONIS MESSAGES', TL_MERCONIS_ERROR);
 			$blnAddressInvalid = true;
 		}
 		
-		if ($arrReceiverAddresses['bcc'] && !\Validator::isEmail(\Idna::encodeEmail($arrReceiverAddresses['bcc']))) {
+		if ($arrReceiverAddresses['bcc'] && !Validator::isEmail(Idna::encodeEmail($arrReceiverAddresses['bcc']))) {
 			// log an error if the address is invalid
 			\System::log('MERCONIS: message using message model with id '.$arrMessageModel['id'].' and order with order nr '.$this->arrOrder['orderNr'].' could not be sent because BCC receiver address "'.$arrReceiverAddresses['bcc'].'" is invalid', 'MERCONIS MESSAGES', TL_MERCONIS_ERROR);
 			$blnAddressInvalid = true;
@@ -618,4 +1057,3 @@ class ls_shop_orderMessages
 	}
 }
 
-?>

@@ -4,7 +4,9 @@ namespace Merconis\Core;
 
 use Contao\DataContainer;
 use Contao\DC_Table;
+use Contao\Message;
 use Contao\StringUtil;
+use LeadingSystems\MerconisBundle\EInvoicing\Dispatch\MessageDispatchOutcome;
 
 $GLOBALS['TL_DCA']['tl_ls_shop_orders'] = array(
     'config' => array(
@@ -724,6 +726,12 @@ class ls_shop_orders extends \Backend {
         if (\Input::get('orderID') && \Input::get('messageTypeID')) {
             $objOrderMessages = new ls_shop_orderMessages(\Input::get('orderID'), \Input::get('messageTypeID'), 'id');
             $objOrderMessages->sendMessages();
+
+            /*
+             * Manueller Versand ohne Schaltfläche: Die Fehlermeldung erscheint nach der Weiterleitung
+             * (spec/product/27-e-invoicing.md, Abschnitt 3.9).
+             */
+            $this->addBackendFeedbackErrors($objOrderMessages->getBackendFeedback());
             $this->redirect($this->getReferer());
         }
 
@@ -801,6 +809,31 @@ class ls_shop_orders extends \Backend {
     public function sendMessagesOnStatusChange($dc) {
         $objOrderMessages = new ls_shop_orderMessages($dc->activeRecord->id, 'onStatusChangeImmediately', 'sendWhen', null, true);
         $objOrderMessages->sendMessages();
+
+        /*
+         * Beim Speichern meldet das Backend nur zurückgehaltene Rechnungsnachrichten
+         * (spec/product/27-e-invoicing.md, Abschnitt 3.9).
+         */
+        $this->addBackendFeedbackErrors(array_filter(
+            $objOrderMessages->getBackendFeedback(),
+            static fn (array $arrFeedback): bool => $arrFeedback['outcome'] === MessageDispatchOutcome::HELD_BACK->value
+        ));
+    }
+
+    /**
+     * Contao-Fehlermeldungen für die Rückmeldung im Backend: je Nachrichtentyp eine Überschrift
+     * und je Fehlerbeschreibung eine Zeile im Format "[<CODE>] <Beschreibung>".
+     *
+     * @param array<int, array{outcome: string, headline: string, descriptions: list<string>}> $arrBackendFeedback
+     */
+    protected function addBackendFeedbackErrors($arrBackendFeedback) {
+        foreach ($arrBackendFeedback as $arrFeedback) {
+            Message::addError(StringUtil::specialchars($arrFeedback['headline']));
+
+            foreach ($arrFeedback['descriptions'] as $strFailureDescription) {
+                Message::addError(StringUtil::specialchars($strFailureDescription));
+            }
+        }
     }
 
     public function deleteOrderMessages($dc) {
