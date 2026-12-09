@@ -12,26 +12,33 @@ GARAN-Felder (`lgnMode`, `enableGaran`, `garanMode`,
 `guaranteeModelIdentifier`). Die Theme-Erweiterung
 liefert derzeit `MPM_164_Kopenhagen.xlsm` aus, die
 diese Spalten nicht enthält. Die Mappe muss auf die
-neue MPM-Version gebracht und um die neuen Spalten
-ergänzt werden.
+neue MPM-Version `1.67` gebracht und um die neuen
+Spalten ergänzt werden.
 
 ## POST-DEPLOY
 
 1. Die neue Mappe aus `mpm/dist/MPM.xlsm` (Stand des
-   Release-Tags) nehmen.
+   Release-Tags, `epmVersion` `1.67`) nehmen.
 2. Per Import-Update (`spec/product/
    26-merconis-product-manager.md`, Abschnitt 8)
    den bisherigen Kopenhagen-Datenbestand
    übernehmen (Quelldatei: die aktuelle
-   Kopenhagen-Mappe, z. B.
-   `MPM_165_Kopenhagen.xlsm`). Das Import-Update
+   Kopenhagen-Mappe
+   `MPM_164_Kopenhagen.xlsm`). Das Import-Update
    meldet die fehlenden neuen Spalten; die
    Produktdaten werden übernommen.
 3. Die neuen Spalten mit Werten ergänzen, die zur
    Grundeinrichtung von Kopenhagen passen,
    beziehungsweise die Grundeinrichtung mit dem
-   MPM abgleichen.
-4. Als `MPM_<Version>_Kopenhagen.xlsm` in der
+   MPM abgleichen. Dabei insbesondere
+   `lgnMode`, `enableGaran`,
+   `guaranteeDurationMonths`, `guaranteeBrand`
+   und `guaranteeModelIdentifier` für
+   Produktzeilen sowie `garanMode`,
+   `guaranteeDurationMonths`, `guaranteeBrand`
+   und `guaranteeModelIdentifier` für
+   Variantenzeilen prüfen und passend befüllen.
+4. Als `MPM_167_Kopenhagen.xlsm` in der
    Theme-Erweiterung ablegen
    (`src/Resources/theme/usercontent/MPM/`) und
    die alte Datei entfernen.
