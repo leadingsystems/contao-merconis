@@ -595,7 +595,7 @@ ul.ls_shop_productSelectionWizard li .widgetProductSelection .selectedProductOut
  */
 fieldset[data-contao--toggle-fieldset-id-value="lscss4c_legend"],
 fieldset[data-contao--toggle-fieldset-id-value="lsjs4c_legend"],
-fieldset[data-contao--toggle-fieldset-id-value^="lsShop"][data-contao--toggle-fieldset-id-value$="_legend"] {
+fieldset[id^="pal_lsShop"][id$="_legend"] {
   padding-top: 0px;
   position: relative;
   margin-bottom: 6px;

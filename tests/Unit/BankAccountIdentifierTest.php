@@ -34,6 +34,9 @@ final class BankAccountIdentifierTest extends TestCase
         BankAccountIdentifier::normalize("DE48\xFF6604");
     }
 
+    /**
+     * @dataProvider validIbanProvider
+     */
     #[DataProvider('validIbanProvider')]
     public function testIsValidIbanAcceptsValidIbans(string $normalizedIban): void
     {
@@ -51,6 +54,9 @@ final class BankAccountIdentifierTest extends TestCase
         yield 'NO shortest length' => ['NO9386011117947'];
     }
 
+    /**
+     * @dataProvider invalidIbanProvider
+     */
     #[DataProvider('invalidIbanProvider')]
     public function testIsValidIbanRejectsInvalidIbans(string $normalizedIban): void
     {
@@ -73,6 +79,9 @@ final class BankAccountIdentifierTest extends TestCase
         yield 'empty' => [''];
     }
 
+    /**
+     * @dataProvider bicLengthProvider
+     */
     #[DataProvider('bicLengthProvider')]
     public function testIsValidBicChecksLengthOfEightOrElevenCharacters(string $normalizedBic, bool $expectedValid): void
     {

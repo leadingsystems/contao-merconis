@@ -87,6 +87,8 @@ final class EInvoicingLanguageKeysTest extends TestCase
     }
 
     /**
+     * @dataProvider standardInvoiceLabelProvider
+     *
      * @param list<string> $keyPath
      */
     #[DataProvider('standardInvoiceLabelProvider')]
@@ -140,6 +142,8 @@ final class EInvoicingLanguageKeysTest extends TestCase
     }
 
     /**
+     * @dataProvider stageKeyProvider
+     *
      * @param list<string> $keyPath
      */
     #[DataProvider('stageKeyProvider')]

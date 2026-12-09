@@ -41,6 +41,9 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
 
     private const TWO_ACCOUNTS = '[["DE48660400180220870000","BYLADEM1001","Muster GmbH"],["DE02120300000000202051","",""]]';
 
+    /**
+     * @dataProvider paymentMeansCodesWithSellerAccountsProvider
+     */
     #[DataProvider('paymentMeansCodesWithSellerAccountsProvider')]
     public function testWritesOnePaymentMeansPerSellerAccountInTheOrderOfTheShopSettings(string $paymentMeansCode): void
     {
@@ -114,6 +117,9 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
         self::assertSame(1.0, $xpath->evaluate('count(//ram:ApplicableHeaderTradeSettlement/ram:PaymentReference)'));
     }
 
+    /**
+     * @dataProvider requiredSellerAccountProvider
+     */
     #[DataProvider('requiredSellerAccountProvider')]
     public function testMissingSellerAccountIsReportedForCreditTransfers(string $paymentMeansCode): void
     {

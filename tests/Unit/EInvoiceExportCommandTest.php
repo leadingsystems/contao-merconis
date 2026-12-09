@@ -100,6 +100,9 @@ final class EInvoiceExportCommandTest extends TestCase
         yield 'empty value' => [''];
     }
 
+    /**
+     * @dataProvider invalidFormatProvider
+     */
     #[DataProvider('invalidFormatProvider')]
     public function testInvalidFormatIsReportedWithoutGenerationAndWithoutFile(string $format): void
     {
@@ -156,6 +159,8 @@ final class EInvoiceExportCommandTest extends TestCase
     /**
      * Duplikatschutz (`spec/product/27-e-invoicing.md`, Abschnitt 3.6,
      * "Bereits ausgestellte Rechnung"; Impl 0035).
+     *
+     * @dataProvider alreadyIssuedInputProvider
      *
      * @param array<string, string> $options
      */

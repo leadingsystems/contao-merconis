@@ -61,6 +61,9 @@ final class EInvoicingEntryPointContentEqualityTest extends TestCase
         yield 'S3-EINV-001' => ['S3-EINV-001'];
     }
 
+    /**
+     * @dataProvider fixtureProvider
+     */
     #[DataProvider('fixtureProvider')]
     public function testMessageDispatchAndManualGenerationCreateTheSameXmlOnTheSameDay(string $fixtureId): void
     {

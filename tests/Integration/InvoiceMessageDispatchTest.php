@@ -36,6 +36,9 @@ use Psr\Log\LogLevel;
  * (`spec/product/11-messaging-system.md`, Abschnitt 5.3) mit der
  * mitgelieferten Standard-PDF, dem E-Rechnungs-Script und Testscripts.
  * Die Zustellstelle ist ersetzt (Impl 0036).
+ *
+ * @runTestsInSeparateProcesses
+ * @preserveGlobalState disabled
  */
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]

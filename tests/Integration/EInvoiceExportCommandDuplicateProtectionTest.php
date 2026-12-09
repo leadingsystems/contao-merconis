@@ -72,6 +72,8 @@ final class EInvoiceExportCommandDuplicateProtectionTest extends TestCase
     }
 
     /**
+     * @dataProvider issuedEInvoiceProvider
+     *
      * @param list<string>          $sentAttachmentPaths
      * @param array<string, string> $options
      */

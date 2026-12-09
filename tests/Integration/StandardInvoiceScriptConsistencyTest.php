@@ -79,6 +79,9 @@ final class StandardInvoiceScriptConsistencyTest extends TestCase
         }
     }
 
+    /**
+     * @dataProvider variantProvider
+     */
     #[DataProvider('variantProvider')]
     public function testStandardInvoiceMatchesTheEInvoiceOfTheSameInvoiceRecord(
         string $fixtureId,

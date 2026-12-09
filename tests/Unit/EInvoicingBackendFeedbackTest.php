@@ -16,7 +16,9 @@ use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingBackendFeedback;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFailureTestSupport;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
 use PHPUnit\Framework\TestCase;
-use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
  * Backend-Kanal (Impl 0036): Sprache des angemeldeten Backend-Benutzers,
@@ -89,6 +91,15 @@ final class EInvoicingBackendFeedbackTest extends TestCase
     public function testWithoutBackendUserTheSystemOutputLanguageApplies(): void
     {
         $backendFeedback = $this->createBackendFeedback(null);
+
+        $backendFeedback->describeFailures($this->createHeldBackResult());
+
+        self::assertSame([['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
+    }
+
+    public function testWithTokenOfAnotherUserTheSystemOutputLanguageApplies(): void
+    {
+        $backendFeedback = $this->createBackendFeedbackForToken($this->createToken($this->createMock(UserInterface::class)));
 
         $backendFeedback->describeFailures($this->createHeldBackResult());
 
@@ -218,16 +229,35 @@ final class EInvoicingBackendFeedbackTest extends TestCase
 
     private function createBackendFeedback(?string $backendUserLanguage, bool $messageTypeExists = true): EInvoicingBackendFeedback
     {
+        $token = $backendUserLanguage === null
+            ? null
+            : $this->createToken(EInvoicingFailureTestSupport::createBackendUser($backendUserLanguage));
+
+        return $this->createBackendFeedbackForToken($token, $messageTypeExists);
+    }
+
+    private function createBackendFeedbackForToken(?TokenInterface $token, bool $messageTypeExists = true): EInvoicingBackendFeedback
+    {
         $framework = EInvoicingFailureTestSupport::configureFrameworkAdapters($this->createMock(ContaoFramework::class));
-        $security = $this->createMock(Security::class);
-        $security
-            ->method('getUser')
-            ->willReturn($backendUserLanguage === null ? null : EInvoicingFailureTestSupport::createBackendUser($backendUserLanguage));
+        $tokenStorage = $this->createMock(TokenStorageInterface::class);
+        $tokenStorage
+            ->method('getToken')
+            ->willReturn($token);
         $connection = $this->createMock(Connection::class);
         $connection
             ->method('fetchAssociative')
             ->willReturn($messageTypeExists ? ['id' => '4', 'title_de' => 'Rechnung', 'title_en' => 'Invoice'] : false);
 
-        return new EInvoicingBackendFeedback(new EInvoicingFailureReasonFormatter($framework), $security, $connection);
+        return new EInvoicingBackendFeedback(new EInvoicingFailureReasonFormatter($framework), $tokenStorage, $connection);
+    }
+
+    private function createToken(UserInterface $user): TokenInterface
+    {
+        $token = $this->createMock(TokenInterface::class);
+        $token
+            ->method('getUser')
+            ->willReturn($user);
+
+        return $token;
     }
 }

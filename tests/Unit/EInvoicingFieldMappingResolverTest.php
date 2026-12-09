@@ -92,6 +92,8 @@ final class EInvoicingFieldMappingResolverTest extends TestCase
     }
 
     /**
+     * @dataProvider invalidMappingContentProvider
+     *
      * @param list<array{0: EInvoicingErrorCode, 1: array<string, string>}> $expectedReasons
      */
     #[DataProvider('invalidMappingContentProvider')]

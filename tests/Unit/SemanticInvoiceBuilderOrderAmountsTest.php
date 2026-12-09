@@ -41,6 +41,9 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         yield 'input gross, output net (case #19)' => ['gross', 'net', EInvoicingTaxResolver::VAT_EXEMPTION_STATUS_NOT_EXEMPT_EU, false];
     }
 
+    /**
+     * @dataProvider modeProvider
+     */
     #[DataProvider('modeProvider')]
     public function testModeDependsOnlyOnOutputPriceTypeAndExemptionStatusOfTheOrder(
         string $inputPriceType,
@@ -195,6 +198,9 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         yield 'tax not deserialized to an array' => [''];
     }
 
+    /**
+     * @dataProvider missingOrderTaxProvider
+     */
     #[DataProvider('missingOrderTaxProvider')]
     public function testMissingOrderTaxEntryForAPositiveRateIsReported(mixed $orderTax): void
     {
@@ -216,6 +222,9 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         yield 'gross mode' => ['gross', 25.18];
     }
 
+    /**
+     * @dataProvider missingPriceCumulativeProvider
+     */
     #[DataProvider('missingPriceCumulativeProvider')]
     public function testLineAmountFallsBackToPriceTimesQuantityWithoutPriceCumulative(
         string $userOutputPriceType,
@@ -253,6 +262,9 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         yield 'export with VAT ID exemption (G)' => ['S4-EINV-006'];
     }
 
+    /**
+     * @dataProvider exemptFixtureProvider
+     */
     #[DataProvider('exemptFixtureProvider')]
     public function testExemptOrderWithoutTaxEntriesYieldsTaxZero(string $fixtureId): void
     {
@@ -325,6 +337,9 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         yield 'exactly at the limit below' => ['132.0600'];
     }
 
+    /**
+     * @dataProvider roundingWithinLimitProvider
+     */
     #[DataProvider('roundingWithinLimitProvider')]
     public function testRoundingAmountAtTheLimitIsAccepted(string $invoicedAmount): void
     {
@@ -346,6 +361,9 @@ final class SemanticInvoiceBuilderOrderAmountsTest extends TestCase
         yield 'just below the negative limit' => ['132.0500', '-0.04'];
     }
 
+    /**
+     * @dataProvider roundingAboveLimitProvider
+     */
     #[DataProvider('roundingAboveLimitProvider')]
     public function testRoundingAmountAboveTheLimitIsReported(string $invoicedAmount, string $expectedRoundingAmount): void
     {
