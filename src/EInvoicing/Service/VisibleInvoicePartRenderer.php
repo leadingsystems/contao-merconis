@@ -137,6 +137,7 @@ final class VisibleInvoicePartRenderer
             . '.items{width:181mm;}'
             . '.items th{background-color:#282828;color:#fff;font-size:7.5pt;font-weight:bold;text-align:left;'
             . 'border:0.2mm solid #000;}'
+            . '.items td.items-spacer{height:8mm;padding:0;border:none;}'
             . '.items td.item-cell{padding:0;border:0.2mm solid #000;}'
             . '.item-table{width:181mm;}'
             . '.item-table td{border:none;}'
@@ -251,7 +252,8 @@ final class VisibleInvoicePartRenderer
      * Einzelpreis mit Mengeneinheit des Produkts, Menge, Gesamtpreis und
      * Steuersatz. Jede Position steht in einer eigenen inneren Tabelle, damit
      * mPDF sie beim Seitenumbruch nicht trennt; der Tabellenkopf wiederholt
-     * sich auf jeder Seite.
+     * sich auf jeder Seite. Eine rahmenlose Abstandszeile im Tabellenkopf
+     * hält wie in der Vorlage 8 mm Abstand zur ersten Position.
      *
      * @param array<string, mixed> $orderData
      */
@@ -286,7 +288,9 @@ final class VisibleInvoicePartRenderer
             . '<th class="col-quantity">' . $this->escape($this->shopText('miscText016')) . '</th>'
             . '<th class="col-total">' . $this->escape($this->shopText('miscText018')) . '</th>'
             . '<th class="col-tax">' . $this->escape($this->shopText('miscText026')) . '</th>'
-            . '</tr></thead>'
+            . '</tr>'
+            . '<tr><td colspan="5" class="items-spacer"></td></tr>'
+            . '</thead>'
             . '<tbody>' . $itemRowsMarkup . '</tbody>'
             . '</table>';
     }
