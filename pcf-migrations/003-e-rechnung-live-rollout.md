@@ -1,6 +1,8 @@
 # Manuelle Migration 003: E-Rechnung Live-Rollout
 
 **Erstellt:** 2026-11-25
+**Aktualisiert:** 2026-12-09 (gemeinsamer Rollout mit der zweiten Portierung der
+E-Rechnung, Quellstand `04c4527b`)
 
 > **Hinweis zum Vorgehen:** Der Operator prüft entsprechend der bisherigen
 > pragmatischen Vorgehensweise, wie die hier beschriebenen Zielzustände im
@@ -11,31 +13,49 @@
 ## Kontext
 
 Ab dem 01.01.2027 müssen die inländischen B2B-Rechnungen dieses Shops als
-E-Rechnung gemäß EN 16931 ausgestellt werden. Dieser Rollout macht die
-E-Rechnung im Live-System produktiv: Zu einer Bestellung entsteht eine
-ZUGFeRD-/Factur-X-Hybriddatei (PDF/A-3 mit eingebettetem `factur-x.xml`).
-Das Verhalten definiert `spec/product/08-e-invoicing.md` im
-Project-Control-Repository.
+E-Rechnung gemäß EN 16931 ausgestellt werden. Dieser Rollout bringt beide
+Portierungen der E-Rechnung gemeinsam ins Live-System: die erste Portierung
+(Quellstand `31ab8d64`) und die zweite Portierung (Quellstand `04c4527b`). Die
+erste Portierung war nicht produktiv; ein Live-Stand nur mit ihr ist nicht
+vorgesehen.
+
+Das Verhalten definieren `spec/product/08-e-invoicing.md` (insbesondere die
+Abschnitte "Rechnungsnachricht" und "Einführung und Umstellung") und
+`spec/product/10-order-messages.md` im Project-Control-Repository,
+Spezifikationsstand `2026-12-09.2`. In diesem Shop entsteht die E-Rechnung als
+reines CII-XML und geht zusammen mit der umgestellten PDF-Rechnung in derselben
+Nachricht hinaus.
+
+Die Einrichtung der Scripts beschreiben die Paketanleitungen
+`pcf-migrations/002-deploy-dynamic-attachment-einvoice-script.md` und
+`pcf-migrations/003-einvoicing-invoice-messages-and-payment-data.md`. Für das
+Live-System haben die Zielzustände dieser Migration Vorrang vor deren Schritten.
 
 Beteiligte Repositories:
 
 - **Projektspezifischer Merconis Core** (dieses Repository, Branch
-  `develop-m5sep`): portierte E-Rechnungs-Schicht im Namespace
-  `LeadingSystems\MerconisBundle\EInvoicing`, DCA-Erweiterungen,
-  Sprachdateien, Konsolenbefehl `merconis:einvoice:export`,
-  Contao-Migration der EU-Länderliste, Bibliotheksanforderungen in
+  `develop-m5sep`): E-Rechnungs-Schicht im Namespace
+  `LeadingSystems\MerconisBundle\EInvoicing` auf dem Quellstand `04c4527b`,
+  DCA-Erweiterungen, Sprachdateien, Konsolenbefehl `merconis:einvoice:export`,
+  Contao-Migrationen der EU-Länderliste und der Spalte `dynamicAttachmentPaths`,
+  Versandschleife der Bestellnachrichten mit Rechnungsnachricht und
+  Zustellfehlern, Rückmeldung im Backend, Bibliotheksanforderungen in
   `composer.json` (PHP `^8.2`) sowie die kanonische Fassung des
   Dynamic-Attachment-Scripts.
 - **SHK-SEP Custom Bundle** (`merconis-custom-shk-sep`, Branch `develop`):
   Ableitung des Mengeneinheitencodes aus den Einheitendaten der
   Lieferanten im `storeCartItemInOrder`-Hook
   (`Order\Storage\Manipulator`).
-- **Projektspezifische Dateien** (`app/files`, Branch `master`):
-  im Shop verwendete Kopie des E-Rechnungs-Scripts unter
-  `merconisfiles/dynamicAttachmentFiles/dynamicAttachment_einvoice_01.php`.
+- **Projektspezifische Dateien** (`app/files`, Branch `master`): unter
+  `merconisfiles/dynamicAttachmentFiles/` das E-Rechnungs-Script
+  `dynamicAttachment_einvoice_01.php`, die unveränderte bisherige PDF-Rechnung
+  `dynamicAttachment_invoice_01.php` und die umgestellte PDF-Rechnung
+  `dynamicAttachment_invoice_02.php`; die Mapping-Datei der Käuferdaten unter
+  `merconisfiles/theme/dynamicAttachmentFiles/einvoicing-field-mapping.php`.
 
-Die bisherige PDF-Rechnung bleibt unverändert und besteht neben der
-E-Rechnung weiter (Übergangsbetrieb).
+Bis einschließlich 31.12.2026 erhält der Käufer die bisherige PDF-Rechnung
+unverändert; ab dem 01.01.2027 die umgestellte PDF-Rechnung und die E-Rechnung
+(`spec/product/08-e-invoicing.md`, Abschnitt "Einführung und Umstellung").
 
 ## PRE-DEPLOY
 
@@ -54,23 +74,38 @@ aktiv ist.
   verändert, insbesondere nicht der Merconis-Fork und der Contao-Core.
   In der Entwicklungsumgebung getestet: `horstoeko/zugferd` `v1.0.135`,
   `mpdf/mpdf` `v8.3.1`.
+- **PRE-4 Uhr-Bibliotheken:** `psr/clock` (`^1.0`) und `symfony/clock`
+  (`^6.4 || ^7.0`) sind samt ihren Abhängigkeiten verfügbar und in den
+  Composer-Metadaten der Anwendung (`composer.json`, `composer.lock`)
+  nachvollziehbar erfasst. In der Entwicklungsumgebung getestet: `psr/clock`
+  `1.0.0`, `symfony/clock` `v7.4.0`. Beide stehen dort nur als indirekte
+  Abhängigkeiten in `composer.lock` (`symfony/clock` über
+  `terminal42/escargot`), nicht als direkte Anforderungen in `composer.json`.
 
 ## POST-DEPLOY
 
 Zielzustände nach Aktivierung des neuen Code-Stands.
 
-- **POST-1 Code-Stand aktiv:** Der E-Rechnungs-Stand ist im Live-System
-  aktiv:
-  - Core-Fork mit der portierten E-Rechnung,
+- **POST-1 Code-Stand aktiv:** Der Stand beider Portierungen ist im
+  Live-System aktiv:
+  - Core-Fork mit der zweiten Portierung der E-Rechnung,
   - Custom Bundle mit der Ableitung des Mengeneinheitencodes,
-  - `app/files` mit dem E-Rechnungs-Script unter
-    `files/merconisfiles/dynamicAttachmentFiles/`.
+  - `app/files` unter `files/merconisfiles/` mit dem neuen E-Rechnungs-Script
+    `dynamicAttachmentFiles/dynamicAttachment_einvoice_01.php`, der
+    unveränderten `dynamicAttachmentFiles/dynamicAttachment_invoice_01.php`,
+    der neuen `dynamicAttachmentFiles/dynamicAttachment_invoice_02.php` und der
+    Mapping-Datei `theme/dynamicAttachmentFiles/einvoicing-field-mapping.php`.
 - **POST-2 Nachvollziehbarer Stand:** Der aktive Stand jedes der drei
   Repositories ist als Commit nachvollziehbar und entspricht dem vom
-  Operator abgenommenen Stand. Referenz bei Erstellung dieser Migration
-  (in Run 011 getestet): Core-Fork `develop-m5sep` ab `666524fd`
-  zuzüglich dieser Migration, Custom Bundle `develop` `d79bb1b`,
-  `app/files` `master` `12ec403`.
+  Operator abgenommenen Stand. Referenz bei der Aktualisierung dieser
+  Migration (in Run 012 getestet): Core-Fork `develop-m5sep` ab `5376731c`
+  zuzüglich der beiden Anleitungen 003 und ihrer zwei Tests aus Run 012;
+  Custom Bundle `develop` `81f77d2` (zuzüglich des Tests der umgestellten
+  PDF-Rechnung, ohne Wirkung im Live-System); `app/files` `master` ab
+  `a0668e9` zuzüglich des neuen E-Rechnungs-Scripts,
+  `dynamicAttachment_invoice_02.php` und der Mapping-Datei. Die Stände von
+  Custom Bundle und `app/files` enthalten auch Änderungen außerhalb der
+  E-Rechnung.
 - **POST-3 Autoloader und Cache:** Autoloader und Cache sind aktuell. Im
   Einzelnen:
   - Der aktive Autoloader-Stand kennt die Klassen der E-Rechnungs-Schicht,
@@ -85,8 +120,8 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
     neuen Code-Stands und nach Entstehung der E-Rechnungsspalten aufgebaut
     und enthält die Sprachspalten aus POST-4.
   - Abhängigkeit: Dieser Zielzustand setzt PRE-1 voraus (siehe R-2).
-- **POST-4 Datenbankschema:** Das Datenbankschema ist aktualisiert. Alle
-  neuen E-Rechnungsspalten existieren:
+- **POST-4 Datenbankschema:** Das Datenbankschema ist aktualisiert. Die neuen
+  Felder existieren:
   - `tl_ls_shop_orders`: `einvoicingDeliveryDate`, `einvoicingDebtorIban`,
     `einvoicingCreditorId`, `einvoicingMandateReference`,
     `einvoicingTaxCountry`, `einvoicingVatExemptionStatus`,
@@ -95,53 +130,83 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
     `shippingMethod_einvoicingTaxCategory`;
   - `tl_ls_shop_payment_methods`: `einvoicingPaymentMeansCode`,
     `einvoicingPaymentTermsDays`, `einvoicingPaymentTermsNote`;
-  - `tl_member_group`: `lsShopEinvoicingPaymentTermsDays`,
-    `lsShopEinvoicingPaymentTermsNote`;
   - `tl_member`: `lsShopEinvoicingDebtorIban`,
     `lsShopEinvoicingMandateReference`;
   - `tl_ls_shop_steuersaetze`: `einvoicingTaxCategory` (Vorgabe `auto`);
-  - `tl_ls_shop_product`: `einvoicingUnitCode` (Vorgabe `H87`).
+  - `tl_ls_shop_product`: `einvoicingUnitCode` (Vorgabe `H87`);
+  - `tl_ls_shop_messages_sent`: `dynamicAttachmentPaths`.
+
+  `dynamicAttachmentPaths` enthält die Werte der bisherigen Spalte
+  `dynamicPdfAttachmentPaths`; die Übernahme leistet die Contao-Migration
+  `DynamicAttachmentPathsMigration`. `dynamicPdfAttachmentPaths` existiert erst
+  dann nicht mehr, wenn ihre Werte übernommen sind (siehe R-11).
+
+  E-Rechnungsspalten an `tl_member_group` gibt es nicht
+  (`lsShopEinvoicingPaymentTermsDays`, `lsShopEinvoicingPaymentTermsNote` und
+  ihre Sprachspalten, siehe R-7).
 
   Zusätzlich existieren je Shop-Sprache die Sprachspalten
   `einvoicingPaymentTermsNote_<sprache>` in `tl_ls_shop_payment_methods`
-  und `lsShopEinvoicingPaymentTermsNote_<sprache>` in `tl_member_group`
   (Entwicklungsumgebung: `_de` und `_en`). Sie entstehen nicht durch das
   Contao-Datenbank-Update, sondern durch Merconis beim Laden des DCA,
-  sobald die jeweilige Basisspalte existiert. Gepflegte Inhalte dieser
+  sobald die Basisspalte existiert. Gepflegte Inhalte dieser
   Spalten bleiben erhalten (siehe R-7).
 - **POST-5 EU-Länderliste:** Die EU-Länderliste in den Shop-Einstellungen
   ist gefüllt. Ist sie beim Datenbank-Update leer, belegt die
   Contao-Migration `InitializeEuCountryCodesMigration` sie mit den
   aktuellen EU-Mitgliedstaaten vor; gepflegte Werte bleiben unverändert.
-- **POST-6 Backend-Konfiguration:** Die Backend-Konfiguration ist erfolgt:
-  - Die Verkäuferdaten in den Shop-Einstellungen sind gepflegt
-    (`spec/product/08-e-invoicing.md`, Abschnitt "Konfiguration",
-    Unterabschnitt "Shop-Einstellungen"), einschließlich der dort
-    genannten bedingten Pflichtangaben für die genutzten Zahlungsarten.
-  - Die IBAN des Verkäufers in den Shop-Einstellungen und, bei
-    SEPA-Lastschrift (Code 59), die Käufer-IBAN an den Mitgliedern sind in
+- **POST-6 Backend-Konfiguration:** Die Backend-Konfiguration ist erfolgt
+  (`spec/product/08-e-invoicing.md`, Abschnitt "Konfiguration"):
+  - Shop-Einstellungen, Bereich "E-Rechnung": Die Verkäuferdaten sind
+    vollständig. Die Verkäuferkonten sind Commerzbank Karlsruhe, dann Deutsche
+    Bank Pforzheim, mit denselben IBAN und BIC wie im Hintergrundbild der
+    PDF-Rechnung. Die Lieferantennummer ist `8999`. Die Vorlage für den
+    Verwendungszweck ist `{customerNumber} {invoiceNumber}`. Die Festlegung
+    "bezahlt" ist nicht gesetzt. Die EU-Länderliste ist geprüft.
+  - Bei SEPA-Lastschrift (Code 59) ist die Käufer-IBAN an den Mitgliedern in
     elektronischer Form ohne Leerzeichen eingetragen. Das System normalisiert
-    die Eingabe nicht und übernimmt sie unverändert in die E-Rechnung (BT-84,
-    BT-91).
-  - Jede Zahlungsart hat einen Payment Means Code.
-  - Die EU-Länderliste ist geprüft.
-  - Die Zahlungskonditionen (Zahlungsziel in Tagen, Zahlungsbedingungen)
-    sind an den Zahlungsarten und gegebenenfalls an den Mitgliedergruppen
-    gepflegt.
+    diese Eingabe nicht und übernimmt sie unverändert in die E-Rechnung
+    (BT-91).
+  - Zahlungsarten: Jede Zahlungsart hat einen Payment Means Code. "auf
+    Rechnung" hat das Zahlungsziel 14 Tage und Zahlungsbedingungen mit Hinweis
+    auf die Zentralregulierung. Vorkasse hat das Zahlungsziel 0 Tage und
+    Zahlungsbedingungen mit Vorbehalt (sinngemäß "Bereits geleistete Zahlungen
+    werden angerechnet."). Die Zusatzinformation der Zahlungsarten enthält
+    keine Angaben zu Zahlungsziel, Fälligkeit, Bankverbindung und
+    Verwendungszweck. Die Werte stammen aus der lokalen Datenbank vom
+    2026-12-09; abweichende Live-Werte entscheidet der Operator.
   - Die Steuersätze, die die Umkehr der Steuerschuld abbilden, behalten
     die Steuerkategorie `auto`. In der Entwicklungsumgebung sind das ID 4
     (`TaxCode-7`, "Umsatzsteuerfrei - Umkehr der Steuerschuld §13b UStG")
     und ID 5 (`TaxCode-8`, "Umsatzsteuerfrei n.§13b UStG Bauleistungen").
     Im Live-System werden sie über die Bezeichnung identifiziert; die IDs
     können abweichen.
-  - Die Rechnungsvorlage (Nachrichtentyp "Rechnung") enthält in jeder im Shop
-    genutzten Sprachfassung beide Dynamic Attachments: die bisherige
-    PDF-Rechnung und die E-Rechnung
-    (`dynamicAttachment_einvoice_01.php`). Die Zuweisung beschreibt
-    `pcf-migrations/002-deploy-dynamic-attachment-einvoice-script.md`.
-    Das Script selbst gelangt in diesem Projekt über `app/files` ins
-    Live-System (POST-1); für das Live-System haben die Zielzustände dieser
-    Migration Vorrang vor den Schritten in 002.
+- **POST-7 Nachrichtentypen bis einschließlich 31.12.2026:**
+  - "Rechnung" (Entwicklungsumgebung: ID 4): Die Nachrichtenmodelle enthalten
+    als Dynamic Attachment nur `dynamicAttachment_invoice_01.php`, kein
+    E-Rechnungs-Script. Empfänger und Zähler sind unverändert
+    (Entwicklungsumgebung: Zählerformat `{{date:Ymd}}{{counter}}`, Neustart
+    täglich).
+  - Ein Test-Nachrichtentyp mit Auslöser "manuell" existiert. Seine
+    Nachrichtenmodelle enthalten `dynamicAttachment_invoice_02.php` und
+    `dynamicAttachment_einvoice_01.php` und als flexiblen Inhalt
+    `einvoicingOutputFormat` = `xml`. Empfänger ist nur eine interne Adresse,
+    keine Kunden- und keine Mitgliedsadresse. Sein Zähler hat ein
+    unterscheidbares Format (z. B. `TEST-{{date:Ymd}}{{counter}}`).
+  - Ein offizieller E-Rechnungs-Nachrichtentyp ist vor dem 01.01.2027 nicht
+    versendbar (kein veröffentlichtes Nachrichtenmodell) und für keine
+    Bestellung versendet.
+- **POST-8 Zielzustand ab 01.01.2027 (Umstellung):**
+  - Der offizielle E-Rechnungs-Nachrichtentyp mit Auslöser "manuell" hat
+    veröffentlichte Nachrichtenmodelle mit `dynamicAttachment_invoice_02.php`
+    und `dynamicAttachment_einvoice_01.php` und `einvoicingOutputFormat` =
+    `xml`. Er hat dieselben Empfänger wie "Rechnung" (`email` und
+    `shk_invoice_email` der Kundendaten; in der Entwicklungsumgebung
+    zusätzlich eine feste Adresse) und dasselbe Zählerformat mit demselben
+    Neustart-Zyklus wie "Rechnung". Ab dem Umstellungstag vergibt nur er
+    Nummern in diesem Format.
+  - "Rechnung" und der Test-Nachrichtentyp haben kein veröffentlichtes
+    Nachrichtenmodell.
 
 ## Bekannte Risiken
 
@@ -164,22 +229,25 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
   Shop-Einstellungen nur mit vollständigen Verkäuferdaten speichern und
   Zahlungsarten nur mit Payment Means Code.
 - **R-5 Fehlende Backend-Konfiguration:** Ohne Backend-Konfiguration
-  (POST-6) scheitert jede E-Rechnung. Bei Verwendung der Rechnungsvorlage
-  mit beiden Anhängen geht die Nachricht dann nur mit der PDF-Rechnung
-  hinaus; der Shopbetreiber erhält je Nachricht eine Fehler-E-Mail.
+  (POST-6) scheitert jede E-Rechnung. Nachrichten des Test- bzw. des
+  offiziellen E-Rechnungs-Nachrichtentyps werden dann zurückgehalten, und der
+  Shopbetreiber erhält Benachrichtigungen (höchstens eine je Bestellung,
+  Nachrichtentyp und Fehlercodes in 24 Stunden). "Rechnung" ist nicht
+  betroffen.
 - **R-6 Testbestellungen:** Testbestellungen im Live-System verbrauchen
   Nummern des Rechnungszählers und durchlaufen die Verteilung auf die
   lieferantenspezifischen Exporter.
-- **R-7 Datenverlust der Sprachspalten:** Die Sprachspalten
-  `einvoicingPaymentTermsNote_<sprache>` und
-  `lsShopEinvoicingPaymentTermsNote_<sprache>` legt Merconis dynamisch an
-  (POST-4); in den DCA- und SQL-Definitionen eines Caches, der vor ihrer
-  Entstehung aufgebaut wurde, fehlen sie. Läuft das Contao-Datenbank-Update
-  mit einem solchen veralteten Cache, schlägt es das `DROP` dieser Spalten
-  vor. Wird der Vorschlag übernommen, gehen die gepflegten
-  Zahlungsbedingungen verloren. Daraus folgt: Ein Datenbank-Update, das
-  nach Entstehung der Basisspalten wirksam wird, beruht auf einem Cache im
-  Zielzustand POST-3.
+- **R-7 Datenverlust der Sprachspalten:** Das Löschen der E-Rechnungsspalten
+  an `tl_member_group` einschließlich ihrer Sprachspalten (POST-4) ist
+  beabsichtigt. Für die Sprachspalten `einvoicingPaymentTermsNote_<sprache>`
+  an den Zahlungsarten gilt das Risiko unverändert: Merconis legt sie
+  dynamisch an (POST-4); in den DCA- und SQL-Definitionen eines Caches, der
+  vor ihrer Entstehung aufgebaut wurde, fehlen sie. Läuft das
+  Contao-Datenbank-Update mit einem solchen veralteten Cache, schlägt es das
+  `DROP` dieser Spalten vor. Wird der Vorschlag übernommen, gehen die
+  gepflegten Zahlungsbedingungen verloren. Daraus folgt: Ein
+  Datenbank-Update, das nach Entstehung der Basisspalten wirksam wird, beruht
+  auf einem Cache im Zielzustand POST-3.
 - **R-8 Veralteter Symfony-Container:** Die Konstruktor-Signatur von
   `Order\Storage\Manipulator` (Custom Bundle) ist von einem auf drei
   Argumente gewachsen. Ist der kompilierte Symfony-Container nicht neu
@@ -187,53 +255,78 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
   Bestellabschluss bricht im `storeCartItemInOrder`-Hook mit
   `ArgumentCountError` ab. In der Entwicklungsumgebung war der Container
   sowohl der Umgebung `dev` als auch `prod` betroffen.
-- **R-9 Geänderte Gebühren vor dem Rechnungsversand:** Die E-Rechnung
-  übernimmt Betrag und Steuer einer Zahlungsgebühr und der Versandkosten aus
-  der Bestellung, berücksichtigt einen Zuschlag aber nur, wenn die Zahlungs-
-  bzw. Versandart bei der Erzeugung noch eine Gebührenart ungleich
-  "keine Gebühr" hat. Wird die Gebührenart zwischen Bestellabschluss und
-  Rechnungsnachricht auf "keine Gebühr" geändert, fehlt der Zuschlag in der
-  E-Rechnung, und die Differenz erscheint als Rundungsbetrag. Diese E-Rechnung
-  ist gegen EN 16931 ungültig (`BR-CO-15`, `BR-CO-16`) und wird ohne
-  Fehler-E-Mail versendet. Daraus folgt: Die Gebührenart einer Zahlungs-
-  oder Versandart bleibt unverändert, solange Bestellungen mit dieser Gebühr
-  ohne versendete Rechnungsnachricht bestehen.
-- **R-10 Fehler-E-Mails bei Umkehr der Steuerschuld:** Für Bestellungen mit
-  den Steuersätzen der Umkehr der Steuerschuld (POST-6, Kategorie `auto`)
-  scheitert die E-Rechnung bestimmungsgemäß; die zugehörigen Fehler-E-Mails
-  sind erwartet. Ihre Fehlergründe nennen einen fehlenden Checkout-Snapshot
-  der Steuerkategorie (`EINVOICING_SNAPSHOT_MISSING_BT_151`, bei Versandkosten
-  `EINVOICING_SNAPSHOT_MISSING_BT_102`) und fordern zur Korrektur und
-  Nacherzeugung auf. Für diese Bestellungen ist beides nicht vorgesehen: Eine
-  Nacherzeugung scheitert erneut, und die Rechnung entsteht außerhalb des
-  Systems. Daraus folgt: Die Steuersätze der Umkehr der Steuerschuld behalten
-  auch nach solchen Fehler-E-Mails die Kategorie `auto`; insbesondere erhalten
+- **R-9 Geänderte Gebühren vor dem Rechnungsversand:** Entfällt. Zuschläge
+  kommen aus den Beträgen der Bestellung (`spec/product/08-e-invoicing.md`,
+  Abschnitt "Positionen und Beträge").
+- **R-10 Umkehr der Steuerschuld:** Für Bestellungen mit den Steuersätzen der
+  Umkehr der Steuerschuld (POST-6, Kategorie `auto`) entsteht
+  bestimmungsgemäß keine E-Rechnung; die E-Rechnungs-Nachricht wird
+  zurückgehalten, und die Rechnung entsteht außerhalb des Systems. Die
+  Benachrichtigungen nennen einen fehlenden Checkout-Snapshot der
+  Steuerkategorie (`EINVOICING_SNAPSHOT_MISSING_BT_151`, bei Versandkosten
+  `EINVOICING_SNAPSHOT_MISSING_BT_102`). Ihr Hinweis zum erneuten Auslösen
+  gilt für diese Bestellungen nicht; ein erneutes Auslösen scheitert erneut.
+  Daraus folgt: Die Steuersätze der Umkehr der Steuerschuld behalten auch
+  nach solchen Benachrichtigungen die Kategorie `auto`; insbesondere erhalten
   sie nicht die Kategorie `AE`.
+- **R-11 Vorzeitig gelöschte Spalte:** Wird `dynamicPdfAttachmentPaths`
+  gelöscht, bevor ihre Werte in `dynamicAttachmentPaths` übernommen sind,
+  verlieren die gesendeten Nachrichten ihre Verweise auf Dynamic Attachments.
+- **R-12 Einmaliger Versand je Nachrichtentyp:** Merconis versendet jeden
+  Nachrichtentyp pro Bestellung nur einmal, und die Konsole lehnt
+  Bestellungen mit versendeter E-Rechnungsdatei ab
+  (`EINVOICING_ALREADY_ISSUED`), auch wenn die Datei gelöscht ist. Ein
+  Testversand sperrt deshalb den Test-Nachrichtentyp und die Konsole für
+  diese Bestellung, nicht aber den offiziellen E-Rechnungs-Nachrichtentyp.
+- **R-13 Gleiches Zählerformat:** Gleiches Zählerformat in zwei
+  Nachrichtentypen ergibt am selben Tag dieselben Rechnungsnummern.
+- **R-14 Zwei Rechnungen über denselben Umsatz:** Gehen für dieselbe
+  Bestellung "Rechnung" und der offizielle E-Rechnungs-Nachrichtentyp an den
+  Kunden, entstehen zwei Rechnungen über denselben Umsatz (§ 14c UStG). Das
+  System verhindert das nicht.
+- **R-15 Bestellungen ohne Snapshot nach dem 31.12.2026:** Bestellungen ohne
+  Snapshot, die erst nach dem 31.12.2026 abgerechnet werden, können über das
+  System keine Rechnung erhalten.
+- **R-16 Gelöschte Testdateien:** Gelöschte Testdateien hinterlassen im
+  Versandarchiv Einträge mit nicht mehr vorhandenen Anhängen.
+- **R-17 Bisherige PDF-Rechnung neben einem Rechnungsanhang:** Stehen
+  `dynamicAttachment_invoice_01.php` und ein erklärter Rechnungsanhang im
+  selben Nachrichtentyp, wird die Nachricht zurückgehalten
+  (`EINVOICING_ATTACHMENT_RECORD_NOT_USED`).
+- **R-18 Konten auf der umgestellten PDF-Rechnung:** Die Konten stehen bis zu
+  einer Änderung des Hintergrundbilds doppelt auf der umgestellten
+  PDF-Rechnung; weichen sie ab, widersprechen sich die Angaben.
 
 ## Verifikation
 
-- **V-1 Rechnungsnachricht:** Eine Testbestellung erhält eine
-  Rechnungsnachricht mit beiden Anhängen, `invoice_<Nummer>.pdf` und
-  `invoice-<Nummer>-zugferd.pdf`, mit derselben Rechnungsnummer. Die
-  E-Rechnung ist ein PDF/A-3 mit eingebettetem `factur-x.xml` und wird von
-  einem externen Validator gegen EN 16931 als gültig bestätigt. Beträge und
-  Steueraufschlüsselung beider Dokumente stimmen überein.
+- **V-1 Testversand:** Eine Testbestellung erhält über den
+  Test-Nachrichtentyp eine Nachricht nur an die interne Adresse mit
+  `invoice_<Nummer>.pdf` und `invoice-<Nummer>.xml` mit derselben
+  Testnummer. Das XML wird von einem externen Validator gegen EN 16931 als
+  gültig bestätigt. Rechnungsnummer, Rechnungsdatum, Leistungsdatum,
+  Rechnungsbetrag, Steuer, Zahlungsangaben, Konten, Käuferanschrift,
+  Kundennummer, Lieferantennummer und Verwendungszweck widersprechen sich
+  zwischen PDF und XML nicht. BT-46 ist die SHK-Mitgliedsnummer, BT-29
+  `8999`, BT-83 folgt der Vorlage, BT-49 ist `shk_invoice_email`, sofern
+  gefüllt.
 - **V-2 Snapshot:** Bei dieser Bestellung sind die Snapshot-Felder der
   Bestellung (POST-4, `tl_ls_shop_orders`) und die E-Rechnungsschlüssel in
   den Positionen befüllt (`einvoicingTaxCategory`, `einvoicingUnitCode` in
   `extendedInfo`), einschließlich des aus den Lieferanten-Einheitendaten
   abgeleiteten Mengeneinheitencodes.
-- **V-3 Altbestellung:** Eine Rechnungsnachricht für eine Altbestellung
-  (ohne Snapshot) enthält nur die bisherige PDF-Rechnung. Zu ihr gibt es
-  einen `tl_log`-Eintrag mit Fehlercode und eine Fehler-E-Mail an den
-  Shopbetreiber.
+- **V-3 Altbestellung:** Eine Altbestellung ohne Snapshot erhält über
+  "Rechnung" die bisherige PDF-Rechnung unverändert. Über den
+  Test-Nachrichtentyp wird ihre Nachricht zurückgehalten; die Schaltfläche in
+  der Bestellübersicht zeigt den Fehlerzustand, es gibt einen
+  `tl_log`-Eintrag und eine Benachrichtigung des Shopbetreibers.
 - **V-4 Backend:** Das Backend zeigt den Bereich "E-Rechnung" in
-  Shop-Einstellungen, Mitgliedern, Mitgliedergruppen, Bestellungen,
-  Zahlungsarten und Steuersätzen sowie den Mengeneinheitencode hinter der
-  Mengeneinheit im Produkt.
+  Shop-Einstellungen, Mitgliedern, Bestellungen, Zahlungsarten und
+  Steuersätzen sowie den Mengeneinheitencode hinter der Mengeneinheit im
+  Produkt. An Mitgliedergruppen gibt es keinen Bereich "E-Rechnung".
 - **V-5 Konsolenbefehl:** Der Konsolenbefehl `merconis:einvoice:export` ist
-  im Live-System verfügbar und erzeugt für die Testbestellung das XML und
-  die Hybriddatei.
+  im Live-System verfügbar. Mit `--format=xml` erzeugt er für eine Bestellung
+  ohne versendete E-Rechnungsdatei nur das XML; die Bestellung aus V-1 lehnt
+  er mit `EINVOICING_ALREADY_ISSUED` ab.
 - **V-6 Unveränderter Betrieb:** Shop und Backend funktionieren nach dem
   Rollout unverändert.
 - **V-7 Fork-Version:** Die Version des Forks im Live-System entspricht dem
@@ -242,8 +335,7 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
   eine Versionsangabe aus den Composer-Metadaten allein den aktiven Stand
   nicht.
 - **V-8 Sprachspalten erhalten:** Die Sprachspalten
-  `einvoicingPaymentTermsNote_<sprache>` (`tl_ls_shop_payment_methods`) und
-  `lsShopEinvoicingPaymentTermsNote_<sprache>` (`tl_member_group`)
+  `einvoicingPaymentTermsNote_<sprache>` (`tl_ls_shop_payment_methods`)
   existieren für jede Shop-Sprache, und gepflegte Zahlungsbedingungen sind
   in ihnen erhalten. Die vom Contao-Datenbank-Update vorgeschlagenen
   Änderungen enthalten kein `DROP` dieser Spalten (R-7).
@@ -252,3 +344,10 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
   Fehlerprotokoll der Anwendung enthält keinen `ArgumentCountError` zu
   `Order\Storage\Manipulator::__construct()`. Der kompilierte Container
   erzeugt den `Manipulator` mit drei Argumenten (R-8).
+- **V-10 Bisherige PDF-Rechnung für neue Bestellungen:** Eine neue Bestellung
+  erhält über "Rechnung" die bisherige PDF-Rechnung wie vor dem Rollout.
+- **V-11 Gesendete Nachrichten vor dem Rollout:** Im Backend zeigen gesendete
+  Nachrichten aus der Zeit vor dem Rollout ihre dynamischen Anhänge.
+- **V-12 Zählerformat des offiziellen Typs:** Vor der Umstellung stimmen
+  Zählerformat und Neustart-Zyklus des offiziellen
+  E-Rechnungs-Nachrichtentyps mit "Rechnung" überein.
