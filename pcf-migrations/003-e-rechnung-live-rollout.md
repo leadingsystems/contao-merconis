@@ -80,7 +80,8 @@ aktiv ist.
   nachvollziehbar erfasst. In der Entwicklungsumgebung getestet: `psr/clock`
   `1.0.0`, `symfony/clock` `v7.4.0`. Beide stehen dort nur als indirekte
   Abhängigkeiten in `composer.lock` (`symfony/clock` über
-  `terminal42/escargot`), nicht als direkte Anforderungen in `composer.json`.
+  `terminal42/escargot`), nicht als direkte Anforderungen in `composer.json`
+  (siehe R-21).
 
 ## POST-DEPLOY
 
@@ -98,14 +99,11 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
 - **POST-2 Nachvollziehbarer Stand:** Der aktive Stand jedes der drei
   Repositories ist als Commit nachvollziehbar und entspricht dem vom
   Operator abgenommenen Stand. Referenz bei der Aktualisierung dieser
-  Migration (in Run 012 getestet): Core-Fork `develop-m5sep` ab `5376731c`
-  zuzüglich der beiden Anleitungen 003 und ihrer zwei Tests aus Run 012;
-  Custom Bundle `develop` `81f77d2` (zuzüglich des Tests der umgestellten
-  PDF-Rechnung, ohne Wirkung im Live-System); `app/files` `master` ab
-  `a0668e9` zuzüglich des neuen E-Rechnungs-Scripts,
-  `dynamicAttachment_invoice_02.php` und der Mapping-Datei. Die Stände von
-  Custom Bundle und `app/files` enthalten auch Änderungen außerhalb der
-  E-Rechnung.
+  Migration (in Run 012 abgenommen): Core-Fork `develop-m5sep` ab `086e9fb4`
+  einschließlich des Commits mit dieser Fassung der Migration (Hotfix aus der
+  Abnahme von Run 012); Custom Bundle `develop` `454b1fa`; `app/files`
+  `master` `1de1ae9`. Die Stände von Custom Bundle und `app/files` enthalten
+  auch Änderungen außerhalb der E-Rechnung.
 - **POST-3 Autoloader und Cache:** Autoloader und Cache sind aktuell. Im
   Einzelnen:
   - Der aktive Autoloader-Stand kennt die Klassen der E-Rechnungs-Schicht,
@@ -171,10 +169,12 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
     Rechnung" hat das Zahlungsziel 14 Tage und Zahlungsbedingungen mit Hinweis
     auf die Zentralregulierung. Vorkasse hat das Zahlungsziel 0 Tage und
     Zahlungsbedingungen mit Vorbehalt (sinngemäß "Bereits geleistete Zahlungen
-    werden angerechnet."). Die Zusatzinformation der Zahlungsarten enthält
-    keine Angaben zu Zahlungsziel, Fälligkeit, Bankverbindung und
-    Verwendungszweck. Die Werte stammen aus der lokalen Datenbank vom
-    2026-12-09; abweichende Live-Werte entscheidet der Operator.
+    werden angerechnet."). Die Werte hat der Operator bei der Abnahme von
+    Run 012 festgelegt (Entwicklungsumgebung: Vorkasse "Zahlbar sofort ohne
+    Abzug. Bereits geleistete Zahlungen werden angerechnet."; "auf Rechnung"
+    der Text der bisherigen Zusatzinformation zu Zentralregulierung und Frist,
+    ohne Bankverbindung). Die Texte übernehmen die bisherige Zusatzinformation
+    der Zahlungsarten.
   - Die Steuersätze, die die Umkehr der Steuerschuld abbilden, behalten
     die Steuerkategorie `auto`. In der Entwicklungsumgebung sind das ID 4
     (`TaxCode-7`, "Umsatzsteuerfrei - Umkehr der Steuerschuld §13b UStG")
@@ -196,17 +196,28 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
   - Ein offizieller E-Rechnungs-Nachrichtentyp ist vor dem 01.01.2027 nicht
     versendbar (kein veröffentlichtes Nachrichtenmodell) und für keine
     Bestellung versendet.
+  - Bis einschließlich 31.12.2026 enthält die Zusatzinformation der
+    Zahlungsarten weiterhin Frist, Hinweis auf die Zentralregulierung,
+    Verwendungszweck und Bankverbindungen, weil die bisherige PDF-Rechnung über
+    "Rechnung" die offizielle Rechnung ist und diese Angaben nur aus der
+    Zusatzinformation bezieht. Auf der umgestellten PDF-Rechnung des
+    Test-Nachrichtentyps erscheinen sie dadurch doppelt.
 - **POST-8 Zielzustand ab 01.01.2027 (Umstellung):**
   - Der offizielle E-Rechnungs-Nachrichtentyp mit Auslöser "manuell" hat
     veröffentlichte Nachrichtenmodelle mit `dynamicAttachment_invoice_02.php`
     und `dynamicAttachment_einvoice_01.php` und `einvoicingOutputFormat` =
     `xml`. Er hat dieselben Empfänger wie "Rechnung" (`email` und
-    `shk_invoice_email` der Kundendaten; in der Entwicklungsumgebung
-    zusätzlich eine feste Adresse) und dasselbe Zählerformat mit demselben
+    `shk_invoice_email` der Kundendaten und die feste Adresse des Modells von
+    "Rechnung"; Entwicklungsumgebung und Live-Stand vom 2026-04-22:
+    `zr-pdf@shknet.de`) und dasselbe Zählerformat mit demselben
     Neustart-Zyklus wie "Rechnung". Ab dem Umstellungstag vergibt nur er
     Nummern in diesem Format.
   - "Rechnung" und der Test-Nachrichtentyp haben kein veröffentlichtes
     Nachrichtenmodell.
+  - Ab der Umstellung enthält die Zusatzinformation der Zahlungsarten keine
+    Angaben zu Zahlungsziel, Fälligkeit, Bankverbindung und Verwendungszweck
+    (`spec/product/08-e-invoicing.md`, Abschnitt "Umgestellte PDF-Rechnung",
+    Pflicht des Shopbetreibers).
 
 ## Bekannte Risiken
 
@@ -227,7 +238,8 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
   verlangt.
 - **R-4 Pflichtfelder nach dem Rollout:** Nach dem Rollout lassen sich die
   Shop-Einstellungen nur mit vollständigen Verkäuferdaten speichern und
-  Zahlungsarten nur mit Payment Means Code.
+  Zahlungsarten nur mit Payment Means Code und mit Zahlungsziel (das
+  Zahlungsziel ist seit der zweiten Portierung ein Pflichtfeld, Vorgabe 0).
 - **R-5 Fehlende Backend-Konfiguration:** Ohne Backend-Konfiguration
   (POST-6) scheitert jede E-Rechnung. Nachrichten des Test- bzw. des
   offiziellen E-Rechnungs-Nachrichtentyps werden dann zurückgehalten, und der
@@ -296,6 +308,24 @@ Zielzustände nach Aktivierung des neuen Code-Stands.
 - **R-18 Konten auf der umgestellten PDF-Rechnung:** Die Konten stehen bis zu
   einer Änderung des Hintergrundbilds doppelt auf der umgestellten
   PDF-Rechnung; weichen sie ab, widersprechen sich die Angaben.
+- **R-19 Empfänger der Benachrichtigungen:** Benachrichtigungen über
+  gescheiterte E-Rechnungen gehen an die Shop-E-Mail-Adresse der
+  Shop-Einstellungen (`ls_shop_ownEmailAddress`). In der Entwicklungsumgebung
+  ist das `noreply@shk-einkauf.de`. Ist die Adresse kein gelesenes Postfach,
+  erreicht keine Benachrichtigung einen Menschen; zurückgehaltene Rechnungen
+  fallen dann nur im Systemprotokoll oder über die Rückmeldung im Backend auf.
+- **R-20 Eingang der festen Adresse:** Über die feste Adresse (POST-8)
+  erhält nach der Umstellung deren Eingang (vermutlich die Zentralregulierung
+  der SHK; nicht belegt) die umgestellte PDF-Rechnung und zusätzlich das XML.
+  Ob dieser Eingang beide Anhänge verarbeitet, ist vor der Umstellung mit SHK
+  zu klären; entfällt die Adresse im offiziellen Typ, erhält dieser Eingang
+  keine Rechnungen mehr.
+- **R-21 Indirekte Uhr-Bibliotheken:** `psr/clock` und `symfony/clock` stehen
+  nur als indirekte Abhängigkeiten in `app/composer.lock` (`symfony/clock`
+  über `terminal42/escargot`), weil der gesperrte Fork-Stand (R-1) sie nicht
+  verlangt. Entfällt die indirekte Abhängigkeit bei einer Composer-Aktion,
+  fehlen die Pakete, und die E-Rechnung fällt aus. Das Risiko entfällt mit
+  der Bereinigung von R-1 (wie R-3).
 
 ## Verifikation
 
