@@ -53,7 +53,7 @@ Spalten ergänzt werden.
    `guaranteeDurationMonths`, `guaranteeBrand`
    und `guaranteeModelIdentifier` für
    Variantenzeilen prüfen und passend befüllen.
-4. Als `MPM_167_Kopenhagen.xlsm` in der
+5. Als `MPM_167_Kopenhagen.xlsm` in der
    Theme-Erweiterung ablegen
    (`src/Resources/theme/usercontent/MPM/`) und
    die alte Datei entfernen.
