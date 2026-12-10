@@ -29,7 +29,20 @@ Spalten ergänzt werden.
    `MPM_164_Kopenhagen.xlsm`). Das Import-Update
    meldet die fehlenden neuen Spalten; die
    Produktdaten werden übernommen.
-3. Die neuen Spalten mit Werten ergänzen, die zur
+3. Nach dem Import-Update das Zellenformat der
+   Spalte "Garantiedauer (Monate)" korrigieren.
+   Das Import-Update überträgt beim Kopieren der
+   Zeilenstruktur die Zellformatierung der
+   Quelldatei; da die Spalte in der alten Mappe
+   nicht existierte, kann an dieser Position ein
+   Datumsformat liegen, das Zahleneingaben in
+   Datumsangaben umwandelt.
+   - Die Datenzellen der Spalte "Garantiedauer
+     (Monate)" markieren.
+   - Rechte Maustaste > "Zellen formatieren".
+   - Kategorie "Zahl" wählen, Dezimalstellen
+     auf 0 setzen.
+4. Die neuen Spalten mit Werten ergänzen, die zur
    Grundeinrichtung von Kopenhagen passen,
    beziehungsweise die Grundeinrichtung mit dem
    MPM abgleichen. Dabei insbesondere
