@@ -18,7 +18,9 @@ Spalten ergänzt werden.
 ## POST-DEPLOY
 
 1. Die neue Mappe aus `mpm/dist/MPM.xlsm` (Stand des
-   Release-Tags, `epmVersion` `1.67`) nehmen.
+   Release-Tags, `epmVersion` `1.67`) an einen
+   beliebigen Arbeitsort kopieren und dort öffnen.
+   Nicht direkt mit der Datei in `mpm/dist/` arbeiten.
 2. Per Import-Update (`spec/product/
    26-merconis-product-manager.md`, Abschnitt 8)
    den bisherigen Kopenhagen-Datenbestand
