@@ -5,6 +5,7 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 
 use Contao\CoreBundle\DataContainer\PaletteManipulator;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
 
 /**
@@ -24,6 +25,7 @@ final class EInvoicingDcaHook
     private const ORDERS_TABLE = 'tl_ls_shop_orders';
     private const PAYMENT_METHODS_TABLE = 'tl_ls_shop_payment_methods';
     private const PRODUCT_TABLE = 'tl_ls_shop_product';
+    private const VARIANT_TABLE = 'tl_ls_shop_variant';
     private const TAX_RATES_TABLE = 'tl_ls_shop_steuersaetze';
 
     private static array $loadedLanguages = [];
@@ -55,6 +57,10 @@ final class EInvoicingDcaHook
 
             case self::PRODUCT_TABLE:
                 $this->extendProductDca();
+                return;
+
+            case self::VARIANT_TABLE:
+                $this->extendVariantDca();
                 return;
 
             case self::TAX_RATES_TABLE:
@@ -316,17 +322,46 @@ final class EInvoicingDcaHook
         $GLOBALS['TL_DCA'][self::PRODUCT_TABLE]['fields']['einvoicingUnitCode'] = [
             'exclude' => true,
             'label' => $this->fieldLabel(self::PRODUCT_TABLE, 'einvoicingUnitCode'),
-            'default' => EInvoicingCodeLists::DEFAULT_UNIT_CODE,
             'inputType' => 'select',
             'options' => EInvoicingCodeLists::getUnitCodeOptions(),
             'reference' => &$GLOBALS['TL_LANG'][self::PRODUCT_TABLE]['einvoicingUnitCodeRef'],
-            'eval' => ['chosen' => true, 'mandatory' => true, 'tl_class' => 'w50'],
-            'sql' => "varchar(16) NOT NULL default 'H87'",
+            'eval' => ['chosen' => true, 'includeBlankOption' => true, 'tl_class' => 'w50'],
+            'sql' => "varchar(16) NOT NULL default ''",
         ];
 
         PaletteManipulator::create()
             ->addField('einvoicingUnitCode', 'lsShopProductQuantityUnit', PaletteManipulator::POSITION_AFTER)
             ->applyToPalette('default', self::PRODUCT_TABLE);
+    }
+
+    /**
+     * Leer bedeutet "Erben vom Hauptprodukt"; die Variante verwendet
+     * Optionen und Anzeigetexte des Produktfelds.
+     */
+    private function extendVariantDca(): void
+    {
+        if (isset($GLOBALS['TL_DCA'][self::VARIANT_TABLE]['fields']['einvoicingUnitCode'])) {
+            return;
+        }
+
+        $GLOBALS['TL_DCA'][self::VARIANT_TABLE]['fields']['einvoicingUnitCode'] = [
+            'exclude' => true,
+            'label' => $this->fieldLabel(self::VARIANT_TABLE, 'einvoicingUnitCode'),
+            'inputType' => 'select',
+            'options' => EInvoicingCodeLists::getUnitCodeOptions(),
+            'reference' => &$GLOBALS['TL_LANG'][self::PRODUCT_TABLE]['einvoicingUnitCodeRef'],
+            'eval' => [
+                'chosen' => true,
+                'includeBlankOption' => true,
+                'blankOptionLabel' => $GLOBALS['TL_LANG'][self::VARIANT_TABLE][self::TRANSLATION_SCOPE]['einvoicingUnitCodeInheritOption'],
+                'tl_class' => 'w50',
+            ],
+            'sql' => "varchar(16) NOT NULL default ''",
+        ];
+
+        PaletteManipulator::create()
+            ->addField('einvoicingUnitCode', 'lsShopVariantQuantityUnit', PaletteManipulator::POSITION_AFTER)
+            ->applyToPalette('default', self::VARIANT_TABLE);
     }
 
     private function extendTaxRatesDca(): void
@@ -340,7 +375,7 @@ final class EInvoicingDcaHook
             'label' => $this->fieldLabel(self::TAX_RATES_TABLE, 'einvoicingTaxCategory'),
             'default' => 'auto',
             'inputType' => 'select',
-            'options' => ['auto', 'S', 'Z', 'E', 'AE', 'K', 'G'],
+            'options' => ['auto', ...EInvoicingTaxResolver::CONFIGURABLE_TAX_CATEGORIES],
             'reference' => $this->fieldOptions(self::TAX_RATES_TABLE, 'einvoicingTaxCategory'),
             'eval' => ['includeBlankOption' => false, 'tl_class' => 'w50'],
             'sql' => "varchar(16) NOT NULL default 'auto'",
@@ -428,6 +463,7 @@ final class EInvoicingDcaHook
             self::ORDERS_TABLE,
             self::PAYMENT_METHODS_TABLE,
             self::PRODUCT_TABLE,
+            self::VARIANT_TABLE,
             self::TAX_RATES_TABLE,
         ];
     }

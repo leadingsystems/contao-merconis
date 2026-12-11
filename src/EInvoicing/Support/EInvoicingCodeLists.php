@@ -20,7 +20,6 @@ final class EInvoicingCodeLists
         self::CREDIT_TRANSFER_CODE,
         self::SEPA_CREDIT_TRANSFER_CODE,
     ];
-    public const DEFAULT_UNIT_CODE = 'H87';
     /**
      * Contao verwendet für Griechenland `el`, normative ISO-Quellen `gr`.
      * Für robuste Vergleiche werden beide Codes zentral mitgeführt.
@@ -31,6 +30,36 @@ final class EInvoicingCodeLists
         'de', 'be', 'bg', 'dk', 'ee', 'fi', 'fr', 'el', 'ie', 'it', 'hr',
         'lv', 'lt', 'lu', 'mt', 'nl', 'at', 'pl', 'pt', 'ro', 'se', 'sk',
         'si', 'es', 'cz', 'hu', 'cy', 'gr',
+    ];
+    /**
+     * Steuerkategorien, die Merconis in der E-Rechnung ausgibt (Spec 27,
+     * Abschnitte 3.3 und 13).
+     *
+     * @var list<string>
+     */
+    public const SUPPORTED_VAT_CATEGORY_CODES = ['S', 'K', 'G', 'Z', 'AE'];
+    /**
+     * Steuerkategorien, die nur bei einem Steuersatz von 0 % zulässig sind;
+     * `S` verlangt einen Satz größer 0 (Spec 27, Abschnitt 7.2).
+     *
+     * @var list<string>
+     */
+    public const ZERO_RATE_VAT_CATEGORY_CODES = ['K', 'G', 'Z', 'AE'];
+    public const REVERSE_CHARGE_VAT_CATEGORY_CODE = 'AE';
+
+    /**
+     * Codeliste "VAT CAT" (UNTDID 5305, Teilmenge EN 16931), Codelisten v18.
+     */
+    private const VAT_CATEGORY_CODES = [
+        'S' => 'Standard rate',
+        'Z' => 'Zero rated goods',
+        'E' => 'Exempt from tax',
+        'AE' => 'VAT Reverse charge',
+        'K' => 'VAT exempt for EEA intra-community supply of goods and services',
+        'G' => 'Free export item, tax not charged',
+        'O' => 'Service outside scope of tax',
+        'L' => 'Canary Islands general indirect tax',
+        'M' => 'Tax for production, services and importation in Ceuta and Melilla',
     ];
 
     private const ELECTRONIC_ADDRESS_SCHEMES = [
@@ -131,6 +160,7 @@ final class EInvoicingCodeLists
         '9953' => 'Holy See (Vatican City State) VAT number',
         '9957' => 'French VAT number',
         '9959' => 'Employer Identification Number (EIN, USA)',
+        '9960' => 'Taiwan Unified Business Number (UBN)',
         'AN' => 'O.F.T.P. (ODETTE File Transfer Protocol)',
         'AQ' => 'X.400 address for mail text',
         'AS' => 'AS2 exchange',
@@ -2425,6 +2455,18 @@ final class EInvoicingCodeLists
         $normalizedValue = self::normalizeCode($value);
 
         return $normalizedValue !== null && isset(self::UNIT_CODES[$normalizedValue]);
+    }
+
+    public static function hasVatCategoryCode(mixed $value): bool
+    {
+        $normalizedValue = self::normalizeCode($value);
+
+        return $normalizedValue !== null && isset(self::VAT_CATEGORY_CODES[$normalizedValue]);
+    }
+
+    public static function isSupportedVatCategoryCode(mixed $value): bool
+    {
+        return in_array(self::normalizeCode($value), self::SUPPORTED_VAT_CATEGORY_CODES, true);
     }
 
     /**

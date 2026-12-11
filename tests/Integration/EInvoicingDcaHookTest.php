@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
 use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingDcaHook;
+use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
 use PHPUnit\Framework\TestCase;
 
 final class EInvoicingDcaHookTest extends TestCase
@@ -27,6 +28,7 @@ final class EInvoicingDcaHookTest extends TestCase
             $GLOBALS['TL_DCA']['tl_ls_shop_orders'],
             $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods'],
             $GLOBALS['TL_DCA']['tl_ls_shop_product'],
+            $GLOBALS['TL_DCA']['tl_ls_shop_variant'],
             $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze'],
             $GLOBALS['TL_LANG']['lsShopEinvoicing'],
             $GLOBALS['TL_LANG']['tl_lsShopSettings'],
@@ -35,6 +37,7 @@ final class EInvoicingDcaHookTest extends TestCase
             $GLOBALS['TL_LANG']['tl_ls_shop_orders'],
             $GLOBALS['TL_LANG']['tl_ls_shop_payment_methods'],
             $GLOBALS['TL_LANG']['tl_ls_shop_product'],
+            $GLOBALS['TL_LANG']['tl_ls_shop_variant'],
             $GLOBALS['TL_LANG']['tl_ls_shop_steuersaetze']
         );
     }
@@ -268,8 +271,8 @@ final class EInvoicingDcaHookTest extends TestCase
         self::assertCount(84, $field['options']);
         self::assertContains('58', $field['options']);
         self::assertContains('ZZZ', $field['options']);
-        self::assertSame('58 - SEPA credit transfer', $field['reference']['58']);
-        self::assertSame('ZZZ - Mutually defined', $field['reference']['ZZZ']);
+        self::assertSame('58 - SEPA-Überweisung', $field['reference']['58']);
+        self::assertSame('ZZZ - Gegenseitig vereinbart', $field['reference']['ZZZ']);
         self::assertSame(
             $GLOBALS['TL_LANG']['tl_ls_shop_payment_methods']['einvoicingPaymentMeansCodeRef'],
             $field['reference']
@@ -319,7 +322,10 @@ final class EInvoicingDcaHookTest extends TestCase
         self::assertSame('w50', $field['eval']['tl_class']);
     }
 
-    public function testProductDcaAddsUnitCodeSelectAfterQuantityUnit(): void
+    /**
+     * Spec 03, Abschnitt 1.8: optional, ohne Vorgabewert; leer = kein Code.
+     */
+    public function testProductDcaAddsUnitCodeSelectWithoutDefaultAfterQuantityUnit(): void
     {
         $GLOBALS['TL_LANGUAGE'] = 'de';
         $GLOBALS['TL_DCA']['tl_ls_shop_product'] = [
@@ -334,20 +340,169 @@ final class EInvoicingDcaHookTest extends TestCase
         $field = $GLOBALS['TL_DCA']['tl_ls_shop_product']['fields']['einvoicingUnitCode'];
 
         self::assertSame('select', $field['inputType']);
-        self::assertSame('H87', $field['default']);
-        self::assertSame("varchar(16) NOT NULL default 'H87'", $field['sql']);
+        self::assertArrayNotHasKey('default', $field);
+        self::assertSame("varchar(16) NOT NULL default ''", $field['sql']);
         self::assertSame('Mengeneinheitencode (EN 16931)', $field['label'][0]);
-        self::assertSame('H87 - piece', $field['reference']['H87']);
+        self::assertSame('H87 - Stück', $field['reference']['H87']);
         self::assertSame(
             $GLOBALS['TL_LANG']['tl_ls_shop_product']['einvoicingUnitCodeRef'],
             $field['reference']
         );
+        self::assertCount(count(EInvoicingCodeLists::getUnitCodeOptions()), $field['options']);
         self::assertTrue($field['eval']['chosen']);
-        self::assertTrue($field['eval']['mandatory']);
+        self::assertTrue($field['eval']['includeBlankOption']);
+        self::assertArrayNotHasKey('mandatory', $field['eval']);
+        self::assertArrayNotHasKey('blankOptionLabel', $field['eval']);
         self::assertStringContainsString(
             'lsShopProductQuantityUnit,einvoicingUnitCode,lsShopProductMengenvergleichUnit',
             $GLOBALS['TL_DCA']['tl_ls_shop_product']['palettes']['default']
         );
+    }
+
+    /**
+     * Spec 03, Abschnitt 2.6: eigener Code der Variante, Vorgabe "Erben vom
+     * Hauptprodukt" (leer); Optionen und Anzeigetexte des Produktfelds.
+     *
+     * @dataProvider variantInheritOptionProvider
+     */
+    public function testVariantDcaAddsUnitCodeSelectWithInheritOptionAfterQuantityUnit(
+        string $language,
+        string $expectedInheritOptionLabel,
+        string $expectedH87Reference,
+    ): void {
+        $GLOBALS['TL_LANGUAGE'] = $language;
+        $GLOBALS['TL_DCA']['tl_ls_shop_variant'] = [
+            'palettes' => [
+                'default' => '{lsShopUnits_legend},lsShopVariantQuantityUnit,lsShopVariantMengenvergleichUnit;{lsShopTitleAndDescriptions_legend},title;',
+            ],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_ls_shop_variant');
+
+        $field = $GLOBALS['TL_DCA']['tl_ls_shop_variant']['fields']['einvoicingUnitCode'];
+
+        self::assertSame('select', $field['inputType']);
+        self::assertArrayNotHasKey('default', $field);
+        self::assertSame("varchar(16) NOT NULL default ''", $field['sql']);
+        self::assertSame(EInvoicingCodeLists::getUnitCodeOptions(), $field['options']);
+        self::assertSame(
+            $GLOBALS['TL_LANG']['tl_ls_shop_product']['einvoicingUnitCodeRef'],
+            $field['reference']
+        );
+        self::assertSame($expectedH87Reference, $field['reference']['H87']);
+        self::assertTrue($field['eval']['chosen']);
+        self::assertTrue($field['eval']['includeBlankOption']);
+        self::assertSame($expectedInheritOptionLabel, $field['eval']['blankOptionLabel']);
+        self::assertArrayNotHasKey('mandatory', $field['eval']);
+        self::assertStringContainsString(
+            '{lsShopUnits_legend},lsShopVariantQuantityUnit,einvoicingUnitCode,lsShopVariantMengenvergleichUnit;',
+            $GLOBALS['TL_DCA']['tl_ls_shop_variant']['palettes']['default']
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function variantInheritOptionProvider(): iterable
+    {
+        yield 'de' => ['de', 'Erben vom Hauptprodukt', 'H87 - Stück'];
+        yield 'en' => ['en', 'Inherit from main product', 'H87 - piece'];
+    }
+
+    /**
+     * Spec 27, Abschnitt 6.11: Die Auswahl zeigt die Texte in der Sprache des
+     * Backend-Benutzers; eine Sprache ohne eigene Datei erhält die englischen.
+     *
+     * @dataProvider codeListReferenceLanguageProvider
+     */
+    public function testCodeListSelectionsShowTheTextsOfTheBackendLanguage(
+        string $language,
+        string $expectedPaymentMeansReference,
+        string $expectedUnitReference,
+    ): void {
+        $GLOBALS['TL_LANGUAGE'] = $language;
+        $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods'] = [
+            'palettes' => ['default' => '{title_legend},title;{steuersatz_legend},dynamicSteuersatzType;'],
+            'fields' => [],
+        ];
+        $GLOBALS['TL_DCA']['tl_ls_shop_product'] = [
+            'palettes' => ['default' => '{lsShopUnits_legend},lsShopProductQuantityUnit;'],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_ls_shop_payment_methods');
+        $this->hook->onLoadDataContainer('tl_ls_shop_product');
+
+        self::assertSame(
+            $expectedPaymentMeansReference,
+            $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods']['fields']['einvoicingPaymentMeansCode']['reference']['58']
+        );
+        self::assertSame(
+            $expectedUnitReference,
+            $GLOBALS['TL_DCA']['tl_ls_shop_product']['fields']['einvoicingUnitCode']['reference']['H87']
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function codeListReferenceLanguageProvider(): iterable
+    {
+        yield 'de' => ['de', '58 - SEPA-Überweisung', 'H87 - Stück'];
+        yield 'en' => ['en', '58 - SEPA credit transfer', 'H87 - piece'];
+        yield 'fr ohne eigene Datei' => ['fr', '58 - SEPA credit transfer', 'H87 - piece'];
+    }
+
+    /**
+     * Spec 03, Abschnitt 1.8.1: Der Feldhinweis empfiehlt den Code und einen
+     * leeren Freitext; an der Variante zusätzlich die Vererbung.
+     *
+     * @dataProvider unitCodeHelpTextProvider
+     */
+    public function testUnitCodeHelpTextsRecommendTheCodeInsteadOfTheFreeText(
+        string $language,
+        string $expectedProductHelpText,
+        string $expectedVariantHelpText,
+    ): void {
+        $GLOBALS['TL_LANGUAGE'] = $language;
+        $GLOBALS['TL_DCA']['tl_ls_shop_product'] = [
+            'palettes' => ['default' => '{lsShopUnits_legend},lsShopProductQuantityUnit;'],
+            'fields' => [],
+        ];
+        $GLOBALS['TL_DCA']['tl_ls_shop_variant'] = [
+            'palettes' => ['default' => '{lsShopUnits_legend},lsShopVariantQuantityUnit;'],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_ls_shop_product');
+        $this->hook->onLoadDataContainer('tl_ls_shop_variant');
+
+        self::assertSame(
+            $expectedProductHelpText,
+            $GLOBALS['TL_DCA']['tl_ls_shop_product']['fields']['einvoicingUnitCode']['label'][1]
+        );
+        self::assertSame(
+            $expectedVariantHelpText,
+            $GLOBALS['TL_DCA']['tl_ls_shop_variant']['fields']['einvoicingUnitCode']['label'][1]
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function unitCodeHelpTextProvider(): iterable
+    {
+        yield 'de' => [
+            'de',
+            'Code der Mengeneinheit aus der Codeliste der EN 16931 (UN/ECE Rec. 20 und 21), den die E-Rechnung überträgt (BT-130). Pflegen Sie die Einheit über diesen Code und lassen Sie das Freitextfeld "Mengeneinheit" leer. Ohne Code wird für Bestellungen dieses Produkts keine E-Rechnung erzeugt.',
+            'Code der Mengeneinheit aus der Codeliste der EN 16931 (UN/ECE Rec. 20 und 21), den die E-Rechnung überträgt (BT-130). Leer lassen, damit die Variante den Code des Hauptprodukts erbt; einen eigenen Code nur wählen, wenn die Einheit der Variante abweicht. Pflegen Sie die Einheit über diesen Code und lassen Sie das Freitextfeld "abweichende Mengeneinheit" leer.',
+        ];
+        yield 'en' => [
+            'en',
+            'Code of the unit of measure from the EN 16931 code list (UN/ECE Rec. 20 and 21) that the e-invoice transfers (BT-130). Maintain the unit via this code and leave the free text field "Quantity unit" empty. Without a code, no e-invoice is generated for orders of this product.',
+            'Code of the unit of measure from the EN 16931 code list (UN/ECE Rec. 20 and 21) that the e-invoice transfers (BT-130). Leave empty so that the variant inherits the code of the main product; only select a code of its own if the unit of the variant differs. Maintain the unit via this code and leave the free text field "Deviant quantity unit" empty.',
+        ];
     }
 
     public function testTaxRatesDcaAddsTaxCategorySelectWithTranslatedOptions(): void
@@ -364,10 +519,16 @@ final class EInvoicingDcaHookTest extends TestCase
 
         $field = $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze']['fields']['einvoicingTaxCategory'];
 
-        self::assertSame(['auto', 'S', 'Z', 'E', 'AE', 'K', 'G'], $field['options']);
+        self::assertSame(['auto', 'Z', 'AE'], $field['options']);
         self::assertSame('auto', $field['default']);
         self::assertSame('Steuersatz wie angegeben', $field['reference']['auto']);
+        self::assertSame('Nullsatz (Z)', $field['reference']['Z']);
         self::assertSame('Reverse Charge (AE)', $field['reference']['AE']);
+
+        foreach (['S', 'E', 'K', 'G'] as $storedCategory) {
+            self::assertNotContains($storedCategory, $field['options']);
+            self::assertArrayHasKey($storedCategory, $field['reference'], 'Label for stored value ' . $storedCategory);
+        }
         self::assertStringContainsString(
             '{lsShopEinvoicing_legend},einvoicingTaxCategory',
             $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze']['palettes']['default']
@@ -399,6 +560,7 @@ final class EInvoicingDcaHookTest extends TestCase
 
         self::assertSame('0204', EInvoicingDcaHook::validateElectronicAddressScheme('0204'));
         self::assertSame('EM', EInvoicingDcaHook::validateElectronicAddressScheme('em'));
+        self::assertSame('9960', EInvoicingDcaHook::validateElectronicAddressScheme(' 9960 '));
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage(

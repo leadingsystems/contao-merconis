@@ -132,6 +132,71 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         );
     }
 
+    /**
+     * Steuerkategorie je Position (BT-151) und Zuschlag (BT-102) und AE ohne
+     * USt-IdNr. des Käufers (Impl 0041).
+     */
+    #[DataProvider('languageProvider')]
+    public function testTaxCategoryCodesHaveDescriptionsWithTheirParametersAndRemedy(string $language): void
+    {
+        $descriptionsByCode = $this->loadDescriptionsByCode($language);
+        $expectedPlaceholdersByCode = [
+            'EINVOICING_UNSUPPORTED_BT_151' => ['articleNumber', 'taxCategory'],
+            'EINVOICING_INVALID_BT_151' => ['articleNumber', 'taxCategory'],
+            'EINVOICING_UNSUPPORTED_BT_102' => ['chargeReason', 'taxCategory'],
+            'EINVOICING_INVALID_BT_102' => ['chargeReason', 'taxCategory'],
+            'EINVOICING_TAX_CATEGORY_RATE_MISMATCH' => ['position', 'taxCategory', 'taxRate'],
+            'EINVOICING_MISSING_BT_48' => [],
+        ];
+
+        foreach ($expectedPlaceholdersByCode as $code => $expectedPlaceholders) {
+            $actualPlaceholders = EInvoicingErrorCode::from($code)->parameterNames();
+            sort($actualPlaceholders);
+
+            self::assertSame($expectedPlaceholders, $actualPlaceholders, $code);
+            self::assertSame($expectedPlaceholders, $this->extractPlaceholders($descriptionsByCode[$code]), $language . ': ' . $code);
+        }
+
+        foreach (['EINVOICING_UNSUPPORTED_BT_151', 'EINVOICING_UNSUPPORTED_BT_102'] as $code) {
+            self::assertStringContainsString('"auto", Z', $descriptionsByCode[$code], $language . ': ' . $code);
+            self::assertStringContainsString('AE', $descriptionsByCode[$code], $language . ': ' . $code);
+            self::assertStringContainsString('dynamicAttachment_invoice_01.php', $descriptionsByCode[$code], $language . ': ' . $code);
+        }
+
+        self::assertStringContainsString('AE', $descriptionsByCode['EINVOICING_MISSING_BT_48']);
+        self::assertStringContainsString('BT-48', $descriptionsByCode['EINVOICING_MISSING_BT_48']);
+    }
+
+    /**
+     * Mengeneinheitencode je Position (Spec 27, Abschnitt 6.6): Ursache und
+     * Position, Abhilfe an Produkt oder Variante, Reichweite der Abhilfe.
+     */
+    #[DataProvider('languageProvider')]
+    public function testUnitCodeCodesHaveDescriptionsWithPositionRemedyAndReach(string $language): void
+    {
+        $descriptionsByCode = $this->loadDescriptionsByCode($language);
+        $expectedPlaceholdersByCode = [
+            'EINVOICING_MISSING_BT_130' => ['artNr', 'itemPosition'],
+            'EINVOICING_INVALID_BT_130' => ['artNr', 'itemPosition', 'unitCode'],
+        ];
+        $expectedFragments = $language === 'de'
+            ? ['BT-130', 'am Produkt oder an der Variante', 'nur für neue Bestellungen', 'außerhalb der E-Rechnung']
+            : ['BT-130', 'at the product or the variant', 'only applies to new orders', 'outside the e-invoice'];
+
+        foreach ($expectedPlaceholdersByCode as $code => $expectedPlaceholders) {
+            $actualPlaceholders = EInvoicingErrorCode::from($code)->parameterNames();
+            sort($actualPlaceholders);
+
+            self::assertSame($expectedPlaceholders, $actualPlaceholders, $code);
+            self::assertIsString($descriptionsByCode[$code], $language . ': ' . $code);
+            self::assertSame($expectedPlaceholders, $this->extractPlaceholders($descriptionsByCode[$code]), $language . ': ' . $code);
+
+            foreach ($expectedFragments as $expectedFragment) {
+                self::assertStringContainsString($expectedFragment, $descriptionsByCode[$code], $language . ': ' . $code);
+            }
+        }
+    }
+
     #[DataProvider('languageProvider')]
     public function testMerchantNotificationTextsExistWithTheExpectedPlaceholders(string $language): void
     {

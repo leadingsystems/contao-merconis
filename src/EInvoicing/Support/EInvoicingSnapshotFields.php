@@ -9,6 +9,7 @@ final class EInvoicingSnapshotFields
     public const MEMBER_MANDATE_REFERENCE_FIELD = 'lsShopEinvoicingMandateReference';
     public const MEMBER_DEBTOR_IBAN_FIELD = 'lsShopEinvoicingDebtorIban';
     public const PRODUCT_UNIT_CODE_FIELD = 'einvoicingUnitCode';
+    public const VARIANT_UNIT_CODE_FIELD = 'einvoicingUnitCode';
     public const PAYMENT_METHOD_MEANS_CODE_FIELD = 'einvoicingPaymentMeansCode';
     public const ORDER_PAYMENT_MEANS_CODE_COLUMN = 'paymentMethod_einvoicingPaymentMeansCode';
     public const ORDER_PAYMENT_MEANS_CODE_ORDER_KEY = 'paymentMethod_einvoicingPaymentMeansCode';

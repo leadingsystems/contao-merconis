@@ -112,11 +112,12 @@ final class EInvoicingCheckoutSnapshotHook
 
         $extendedInfo = is_array($cartItem['extendedInfo'] ?? null) ? $cartItem['extendedInfo'] : [];
         $taxCategoryCode = $this->resolveTaxCategoryCode($taxConfiguration, $taxRate, $taxContext);
-        $productId = $this->resolveProductId($product);
-        $productRecord = $this->loadRecordById('tl_ls_shop_product', $productId);
-        $unitCode = EInvoicingCodeLists::normalizeCode(
+        $productRecord = $this->loadRecordById('tl_ls_shop_product', $this->resolveProductId($product));
+        $variantRecord = $this->loadRecordById('tl_ls_shop_variant', $this->resolveSelectedVariantId($product));
+        $unitCode = self::resolveEffectiveUnitCode(
+            $variantRecord[EInvoicingSnapshotFields::VARIANT_UNIT_CODE_FIELD] ?? null,
             $productRecord[EInvoicingSnapshotFields::PRODUCT_UNIT_CODE_FIELD] ?? null
-        ) ?? EInvoicingCodeLists::DEFAULT_UNIT_CODE;
+        );
 
         if ($taxCategoryCode !== null) {
             $extendedInfo[EInvoicingSnapshotFields::ITEM_TAX_CATEGORY_CODE] = $taxCategoryCode;
@@ -147,6 +148,18 @@ final class EInvoicingCheckoutSnapshotHook
         $cartItem['extendedInfo'] = $extendedInfo;
 
         return $cartItem;
+    }
+
+    /**
+     * Effektiver Mengeneinheitencode der Position: Code der Variante, sonst
+     * Code des Produkts, sonst leer. Der Snapshot gibt den Datensatz wieder;
+     * gegen die Codeliste prüft erst die Erzeugung.
+     */
+    public static function resolveEffectiveUnitCode(mixed $variantUnitCode, mixed $productUnitCode): string
+    {
+        return EInvoicingCodeLists::normalizeCode($variantUnitCode)
+            ?? EInvoicingCodeLists::normalizeCode($productUnitCode)
+            ?? '';
     }
 
     /**
@@ -228,6 +241,18 @@ final class EInvoicingCheckoutSnapshotHook
 
         if (isset($product->_id) && is_numeric($product->_id)) {
             return (int) $product->_id;
+        }
+
+        return 0;
+    }
+
+    /**
+     * `ls_currentVariantID` ist 0, wenn keine Variante gewählt ist.
+     */
+    private function resolveSelectedVariantId(object $product): int
+    {
+        if (property_exists($product, 'ls_currentVariantID') && is_numeric($product->ls_currentVariantID)) {
+            return (int) $product->ls_currentVariantID;
         }
 
         return 0;

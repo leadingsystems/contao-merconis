@@ -600,11 +600,12 @@ final class SemanticInvoiceBuilderTest extends TestCase
 
     public function testBuildUsesTaxCategoryFromCheckoutSnapshot(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-004');
         $firstItemKey = array_key_first($orderData['items']);
         $taxClassId = (string) $orderData['items'][$firstItemKey]['taxClass'];
 
         $orderData['items'][$firstItemKey]['extendedInfo'][EInvoicingSnapshotFields::ITEM_TAX_CATEGORY_CODE] = 'AE';
+        $orderData['customerData']['personalData']['VATID'] = 'ATU12345678';
         $taxRates[$taxClassId][EInvoicingSnapshotFields::TAX_CONFIGURATION_CATEGORY_FIELD] = 'auto';
 
         $invoice = (new SemanticInvoiceBuilder())->build(
@@ -746,17 +747,17 @@ final class SemanticInvoiceBuilderTest extends TestCase
 
     public function testBuildUsesDocumentChargeTaxCategoryFromCheckoutSnapshot(): void
     {
-        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S4-EINV-004');
         $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_TAX_CATEGORY_ORDER_KEY] = 'AE';
+        $orderData['customerData']['personalData']['VATID'] = 'ATU12345678';
         $orderData['paymentMethod_amount'] = '5.0000';
         $orderData['paymentMethod_amountTaxedWith'] = [
-            '3' => [
-                'taxRate' => '19',
+            '5' => [
+                'taxRate' => '0',
                 'amountTaxedHerewith' => 5,
             ],
         ];
-        $orderData['tax']['3'] = ['taxRate' => '19', 'taxAmount' => 0.95];
-        $orderData['invoicedAmount'] = '17.8500';
+        $orderData['invoicedAmount'] = '15.0000';
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,

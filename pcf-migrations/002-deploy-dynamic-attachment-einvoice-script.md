@@ -1,7 +1,8 @@
 # Manuelle Migration 002: Dynamic-Attachment-E-Invoicing-Script bereitstellen
 
 **Erstellt:** 2026-10-15
-**Aktualisiert:** 2026-12-08 (Geltungsbereich, Kommentar-Datei, Layout)
+**Aktualisiert:** 2026-12-11 (Geltungsbereich, Kommentar-Datei, Layout, Steuerkategorie,
+Mengeneinheitencode, Bezeichnung der Mengeneinheit)
 
 ## Kontext
 
@@ -16,6 +17,28 @@ Diese Migration gilt für alle Systeme, auf denen das Script noch nicht eingeric
 ist: für Systeme, die per Update aktualisiert werden, und für Neuinstallationen, deren
 Theme-Erweiterung das Script nicht mitbringt. Das Update richtet das Script nicht ein.
 Bringt die Theme-Erweiterung das Script mit, ist diese Migration nicht nötig.
+
+## Voraussetzungen
+
+### Mengeneinheitencode an Produkten und Varianten
+
+- Jedes Produkt braucht einen Mengeneinheitencode (im Backend am Produkt im Bereich
+  "Einheiten (sprachabhängig)", Feld "Mengeneinheitencode (EN 16931)"). Hat eine
+  Variante eine andere Einheit als ihr Produkt, erhält die Variante einen eigenen
+  Code; sonst bleibt das Feld an der Variante auf "Erben vom Hauptprodukt".
+- Enthält eine Bestellung eine Position, deren Variante und Produkt keinen Code haben,
+  wird für diese Bestellung keine E-Rechnung erzeugt, auch nicht nachträglich: Die
+  Bestellung behält den Stand beim Bestellabschluss, ein später gepflegter Code gilt
+  nur für neue Bestellungen. Für solche Bestellungen ist die Rechnung außerhalb der
+  E-Rechnung zu erstellen.
+- Massenpflege: in der Produkt- bzw. Variantenliste des Backends über "Mehrere
+  bearbeiten" (Feld "Mengeneinheitencode (EN 16931)" auswählen) oder über den
+  CSV-Import (Spalte `einvoicingUnitCode`).
+- Empfehlung: das Freitextfeld "Mengeneinheit" an Produkt und Variante leer lassen und
+  die Einheit allein über den Code pflegen.
+- Installationen, in denen das Feld schon mit dem früheren Vorgabewert `H87` (Stück)
+  angelegt wurde: Dort tragen alle bis dahin angelegten Produkte `H87`. Die Codes je
+  Produkt prüfen und abweichende Einheiten korrigieren.
 
 ## POST-DEPLOY
 
@@ -215,6 +238,34 @@ Die erzeugten Dateien liegen unter `files/einvoice-export/`. In der PDF-Datei
 wie gewünscht erscheint. Bei einer fehlerhaften Kommentar-Datei nennt die Ausgabe des
 Befehls `EINVOICING_VISIBLE_COMMENT_INVALID`.
 
+## Bezeichnung der Mengeneinheit (optional anpassen)
+
+Ist an Produkt und Variante kein Freitext "Mengeneinheit" gepflegt, erscheint überall,
+wo der Shop die Mengeneinheit ausgibt (Produktseite, Warenkorb, Bestellung,
+Nachrichten, Rechnungen), die ausgeschriebene Bezeichnung des Mengeneinheitencodes in
+der Sprache der Ausgabe, z. B. "Stück" oder "Kilogramm" (englisch "piece" oder
+"kilogram"). Merconis liefert die Bezeichnungen in Deutsch und Englisch; jede andere
+Sprache erhält die englische Bezeichnung. Kurzformen und Symbole (z. B. "Stk." oder
+"kg") liefert Merconis nicht.
+
+Kurzformen oder eigene Bezeichnungen stellt der Shopbetreiber je Code und Sprache in
+der Sprachdatei seiner Theme-Erweiterung ein, z. B. für Deutsch in
+`contao/languages/de/einvoicing.php` der Theme-Erweiterung:
+
+```php
+$GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['einvoicingUnitName']['H87'] = 'Stk.';
+```
+
+- Je Code eine Zeile; nicht aufgeführte Codes behalten die mitgelieferte Bezeichnung.
+- Für eine weitere Sprache die Datei im Ordner dieser Sprache anlegen (z. B.
+  `contao/languages/fr/einvoicing.php`).
+- Die Einstellung betrifft nur die Ausgabe im Shop. Die Auswahl im Backend (z. B.
+  "H87 - Stück") und der Code in der E-Rechnung bleiben unverändert.
+- Bereits erfasste Bestellungen behalten die beim Bestellabschluss gespeicherte
+  Mengeneinheit.
+- Nach einer Änderung an der Sprachdatei den Cache leeren: im Contao Manager unter
+  "Systemwartung" oder auf der Shell mit `php vendor/bin/contao-console cache:clear`.
+
 ## Hinweise
 
 - Kann die E-Rechnung nicht erzeugt werden, wird die Nachricht ohne Rechnungsanhang
@@ -239,3 +290,8 @@ Befehls `EINVOICING_VISIBLE_COMMENT_INVALID`.
   Merconis unterscheidet Geschäfts- und Privatkunden bei der E-Rechnung nicht
   automatisch; Preise und Steuer erscheinen im sichtbaren Teil so, wie die Bestellung
   sie ausgibt (brutto oder netto).
+- Die Steuerkategorie an den Steuerklassen (im Backend unter "Steuersätze", Bereich
+  "E-Rechnung") bleibt auf "auto". Z (Nullsatz) oder AE (Reverse Charge) nur bei
+  Steuerklassen mit 0 % wählen, für die der Nullsatz bzw. Reverse Charge gilt. AE setzt
+  die USt-IdNr. des Käufers voraus; fehlt sie in der Bestellung, wird keine E-Rechnung
+  erzeugt. Die Auswahl gilt für Bestellungen, die danach aufgegeben werden.

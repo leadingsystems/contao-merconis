@@ -15,6 +15,21 @@ final class EInvoicingTaxResolver
     public const VAT_EXEMPTION_STATUS_NOT_EXEMPT_NON_EU = 'not_exempt_non_eu';
 
     /**
+     * Wählbare Kategorien an der Steuerklasse neben `auto` (Spec 27,
+     * Abschnitt 6.4; Regel 5 in Abschnitt 7.2).
+     *
+     * @var list<string>
+     */
+    public const CONFIGURABLE_TAX_CATEGORIES = ['Z', 'AE'];
+
+    /**
+     * Gespeicherter Wert aus früherer Konfiguration, der unverändert in den
+     * Snapshot gelangt, damit die Erzeugung ihn als nicht unterstützt meldet
+     * (Spec 27, Abschnitt 7.2, Regel 6).
+     */
+    public const PASSED_THROUGH_TAX_CATEGORY = 'E';
+
+    /**
      * @param array<string, mixed> $orderData
      * @param array<string, mixed> $shopSettings
      *
@@ -72,6 +87,9 @@ final class EInvoicingTaxResolver
     }
 
     /**
+     * Regeln 1 bis 6 aus Spec 27, Abschnitt 7.2. `null` steht für den
+     * Fehlerzustand nach Regel 6 (keine Kategorie im Snapshot).
+     *
      * @param array{
      *   taxCountry: string,
      *   isVatExempt: bool,
@@ -99,7 +117,9 @@ final class EInvoicingTaxResolver
 
         $normalizedCategory = strtoupper(trim($configuredCategory ?? 'auto'));
 
-        if ($normalizedCategory !== '' && $normalizedCategory !== 'AUTO') {
+        if (in_array($normalizedCategory, self::CONFIGURABLE_TAX_CATEGORIES, true)
+            || $normalizedCategory === self::PASSED_THROUGH_TAX_CATEGORY
+        ) {
             return $normalizedCategory;
         }
 

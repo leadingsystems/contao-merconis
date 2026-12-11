@@ -23,7 +23,6 @@ final class SemanticInvoiceBuilder
 {
     private const DEFAULT_GUIDELINE_ID = 'urn:cen.eu:en16931:2017';
     private const DEFAULT_INVOICE_TYPE_CODE = '380';
-    private const DEFAULT_BILLED_QUANTITY_UNIT_CODE = EInvoicingCodeLists::DEFAULT_UNIT_CODE;
     private const TAX_TYPE_CODE = 'VAT';
 
     /**
@@ -81,8 +80,14 @@ final class SemanticInvoiceBuilder
 
         $isGrossMode = $this->isGrossMode($orderData, $vatExemptionStatus);
         $taxClassIdsByTaxGroup = [];
-        $lineItems = $this->buildLineItems($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $violations);
-        $documentCharges = $this->buildDocumentCharges($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $violations);
+        $usedTaxCategoryCodes = [];
+        $lineItems = $this->buildLineItems($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $usedTaxCategoryCodes, $violations);
+        $documentCharges = $this->buildDocumentCharges($orderData, $isGrossMode, $taxClassIdsByTaxGroup, $usedTaxCategoryCodes, $violations);
+
+        if (in_array(EInvoicingCodeLists::REVERSE_CHARGE_VAT_CATEGORY_CODE, $usedTaxCategoryCodes, true) && $buyer['vatId'] === null) {
+            $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_48);
+        }
+
         $taxSummaries = $this->buildTaxSummaries($orderData, $lineItems, $documentCharges, $taxClassIdsByTaxGroup, $violations);
         $totals = $this->buildTotals($orderData, $lineItems, $documentCharges, $taxSummaries);
 
@@ -453,6 +458,7 @@ final class SemanticInvoiceBuilder
      *
      * @param array<string, mixed>                       $orderData
      * @param array<string, array<string, string>>       $taxClassIdsByTaxGroup Steuerklassen je Gruppe (Kategorie, Satz)
+     * @param list<string>                               $usedTaxCategoryCodes  Steuerkategorien aus dem Snapshot
      * @param list<EInvoicingFailureReason>              $violations
      *
      * @return list<array<string, mixed>>
@@ -461,6 +467,7 @@ final class SemanticInvoiceBuilder
         array $orderData,
         bool $isGrossMode,
         array &$taxClassIdsByTaxGroup,
+        array &$usedTaxCategoryCodes,
         array &$violations,
     ): array {
         $lineItems = [];
@@ -471,6 +478,9 @@ final class SemanticInvoiceBuilder
                 continue;
             }
 
+            $unitCode = $this->resolveUnitCode($item);
+            $this->validateUnitCode($unitCode, $item, (string) $lineId, $violations);
+
             $taxRate = $this->floatValue($item['taxPercentage'] ?? null);
 
             $lineIdParameter = ['lineId' => (string) $lineId];
@@ -480,7 +490,7 @@ final class SemanticInvoiceBuilder
                 continue;
             }
 
-            $taxCategoryCode = $this->resolveLineItemTaxCategoryCode($item, (string) $lineId, $violations);
+            $taxCategoryCode = $this->resolveLineItemTaxCategoryCode($item, (string) $lineId, $taxRate, $usedTaxCategoryCodes, $violations);
 
             $quantity = $this->floatValue($item['quantity'] ?? null);
 
@@ -524,7 +534,7 @@ final class SemanticInvoiceBuilder
                 'name' => $itemName,
                 'sellerAssignedId' => $this->optionalString($item['artNr'] ?? null),
                 'quantity' => $quantity,
-                'unitCode' => $this->resolveUnitCode($item),
+                'unitCode' => (string) $unitCode,
                 'unitNetAmount' => $unitNetAmount,
                 'lineNetAmount' => $lineNetAmount,
                 'taxCategoryCode' => $taxCategoryCode,
@@ -542,6 +552,7 @@ final class SemanticInvoiceBuilder
      *
      * @param array<string, mixed>                 $orderData
      * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     * @param list<string>                         $usedTaxCategoryCodes
      * @param list<EInvoicingFailureReason>        $violations
      *
      * @return list<array<string, mixed>>
@@ -550,6 +561,7 @@ final class SemanticInvoiceBuilder
         array $orderData,
         bool $isGrossMode,
         array &$taxClassIdsByTaxGroup,
+        array &$usedTaxCategoryCodes,
         array &$violations,
     ): array {
         $charges = [];
@@ -561,6 +573,7 @@ final class SemanticInvoiceBuilder
             $this->optionalString($orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_TAX_CATEGORY_ORDER_KEY] ?? null),
             $isGrossMode,
             $taxClassIdsByTaxGroup,
+            $usedTaxCategoryCodes,
             $violations
         );
 
@@ -575,6 +588,7 @@ final class SemanticInvoiceBuilder
             $this->optionalString($orderData[EInvoicingSnapshotFields::ORDER_SHIPPING_TAX_CATEGORY_ORDER_KEY] ?? null),
             $isGrossMode,
             $taxClassIdsByTaxGroup,
+            $usedTaxCategoryCodes,
             $violations
         );
 
@@ -849,6 +863,7 @@ final class SemanticInvoiceBuilder
      * Ein Zuschlag entsteht nur bei einem Betrag > 0 in der Bestellung.
      *
      * @param array<string, array<string, string>> $taxClassIdsByTaxGroup
+     * @param list<string>                         $usedTaxCategoryCodes
      * @param list<EInvoicingFailureReason>        $violations
      *
      * @return array<string, mixed>|null
@@ -860,6 +875,7 @@ final class SemanticInvoiceBuilder
         ?string $taxCategorySnapshot,
         bool $isGrossMode,
         array &$taxClassIdsByTaxGroup,
+        array &$usedTaxCategoryCodes,
         array &$violations,
     ): ?array {
         $amount = $this->floatValue($amountValue);
@@ -892,6 +908,18 @@ final class SemanticInvoiceBuilder
             return null;
         }
 
+        $usedTaxCategoryCodes[] = $taxCategoryCode;
+
+        $this->validateTaxCategory(
+            $taxCategoryCode,
+            $taxRate,
+            EInvoicingErrorCode::INVALID_BT_102,
+            EInvoicingErrorCode::UNSUPPORTED_BT_102,
+            $chargeReasonParameter,
+            $reason,
+            $violations
+        );
+
         $this->assignTaxClassToTaxGroup(
             $taxClassIdsByTaxGroup,
             $taxCategoryCode,
@@ -910,10 +938,16 @@ final class SemanticInvoiceBuilder
 
     /**
      * @param array<string, mixed>          $item
+     * @param list<string>                  $usedTaxCategoryCodes
      * @param list<EInvoicingFailureReason> $violations
      */
-    private function resolveLineItemTaxCategoryCode(array $item, string $lineId, array &$violations): string
-    {
+    private function resolveLineItemTaxCategoryCode(
+        array $item,
+        string $lineId,
+        float $taxRate,
+        array &$usedTaxCategoryCodes,
+        array &$violations,
+    ): string {
         $extendedInfo = is_array($item['extendedInfo'] ?? null) ? $item['extendedInfo'] : [];
         $taxCategoryCode = $this->optionalString($extendedInfo[EInvoicingSnapshotFields::ITEM_TAX_CATEGORY_CODE] ?? null);
 
@@ -923,7 +957,64 @@ final class SemanticInvoiceBuilder
             return 'S';
         }
 
-        return strtoupper($taxCategoryCode);
+        $taxCategoryCode = strtoupper($taxCategoryCode);
+        $articleNumber = $this->optionalString($item['artNr'] ?? null) ?? $lineId;
+        $usedTaxCategoryCodes[] = $taxCategoryCode;
+
+        $this->validateTaxCategory(
+            $taxCategoryCode,
+            $taxRate,
+            EInvoicingErrorCode::INVALID_BT_151,
+            EInvoicingErrorCode::UNSUPPORTED_BT_151,
+            ['articleNumber' => $articleNumber],
+            $articleNumber,
+            $violations
+        );
+
+        return $taxCategoryCode;
+    }
+
+    /**
+     * Prüft die Steuerkategorie aus dem Snapshot (Spec 27, Abschnitte 3.3,
+     * 7.2 und 13): Zugehörigkeit zur Codeliste vor Unterstützung vor der
+     * Kombination mit dem Steuersatz; ein Wert erhält genau einen Fehlercode
+     * (Impl 0024).
+     *
+     * @param array<string, string>         $positionParameter Artikelnummer bzw. Art des Zuschlags
+     * @param list<EInvoicingFailureReason> $violations
+     */
+    private function validateTaxCategory(
+        string $taxCategoryCode,
+        float $taxRate,
+        EInvoicingErrorCode $invalidCode,
+        EInvoicingErrorCode $unsupportedCode,
+        array $positionParameter,
+        string $position,
+        array &$violations,
+    ): void {
+        $categoryParameters = [...$positionParameter, 'taxCategory' => $taxCategoryCode];
+
+        if (!EInvoicingCodeLists::hasVatCategoryCode($taxCategoryCode)) {
+            $violations[] = new EInvoicingFailureReason($invalidCode, $categoryParameters);
+
+            return;
+        }
+
+        if (!EInvoicingCodeLists::isSupportedVatCategoryCode($taxCategoryCode)) {
+            $violations[] = new EInvoicingFailureReason($unsupportedCode, $categoryParameters);
+
+            return;
+        }
+
+        $requiresZeroRate = in_array($taxCategoryCode, EInvoicingCodeLists::ZERO_RATE_VAT_CATEGORY_CODES, true);
+
+        if ($requiresZeroRate === ($taxRate > 0.0)) {
+            $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::TAX_CATEGORY_RATE_MISMATCH, [
+                'position' => $position,
+                'taxCategory' => $taxCategoryCode,
+                'taxRate' => number_format($taxRate, 2, '.', ''),
+            ]);
+        }
     }
 
     /**
@@ -940,18 +1031,45 @@ final class SemanticInvoiceBuilder
     }
 
     /**
+     * Effektiver Mengeneinheitencode aus dem Positions-Snapshot, ohne
+     * Ersatzwert (Spec 27, Abschnitte 6.6 und 8.1).
+     *
      * @param array<string, mixed> $item
      */
-    private function resolveUnitCode(array $item): string
+    private function resolveUnitCode(array $item): ?string
     {
         $extendedInfo = is_array($item['extendedInfo'] ?? null) ? $item['extendedInfo'] : [];
-        $unitCode = EInvoicingCodeLists::normalizeCode($extendedInfo[EInvoicingSnapshotFields::ITEM_UNIT_CODE] ?? null);
 
-        if ($unitCode === null || !EInvoicingCodeLists::hasUnitCode($unitCode)) {
-            return self::DEFAULT_BILLED_QUANTITY_UNIT_CODE;
+        return EInvoicingCodeLists::normalizeCode($extendedInfo[EInvoicingSnapshotFields::ITEM_UNIT_CODE] ?? null);
+    }
+
+    /**
+     * Leerer oder fehlender Code (auch bei Altbestellungen) und Code außerhalb
+     * der Codeliste ergeben je Position einen Fehlergrund (Spec 27,
+     * Abschnitte 3.3 und 6.6).
+     *
+     * @param array<string, mixed>          $item
+     * @param list<EInvoicingFailureReason> $violations
+     */
+    private function validateUnitCode(?string $unitCode, array $item, string $lineId, array &$violations): void
+    {
+        $positionParameters = [
+            'artNr' => $this->optionalString($item['artNr'] ?? null) ?? $lineId,
+            'itemPosition' => $lineId,
+        ];
+
+        if ($unitCode === null) {
+            $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_130, $positionParameters);
+
+            return;
         }
 
-        return $unitCode;
+        if (!EInvoicingCodeLists::hasUnitCode($unitCode)) {
+            $violations[] = new EInvoicingFailureReason(
+                EInvoicingErrorCode::INVALID_BT_130,
+                [...$positionParameters, 'unitCode' => $unitCode]
+            );
+        }
     }
 
     /**

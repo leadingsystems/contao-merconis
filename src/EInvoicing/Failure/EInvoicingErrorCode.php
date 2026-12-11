@@ -35,6 +35,7 @@ enum EInvoicingErrorCode: string
     case MISSING_BT_38 = 'EINVOICING_MISSING_BT_38';
     case MISSING_BT_40 = 'EINVOICING_MISSING_BT_40';
     case MISSING_BT_44 = 'EINVOICING_MISSING_BT_44';
+    case MISSING_BT_48 = 'EINVOICING_MISSING_BT_48';
     case MISSING_BT_50 = 'EINVOICING_MISSING_BT_50';
     case MISSING_BT_52 = 'EINVOICING_MISSING_BT_52';
     case MISSING_BT_53 = 'EINVOICING_MISSING_BT_53';
@@ -47,14 +48,23 @@ enum EInvoicingErrorCode: string
     case MISSING_BT_89 = 'EINVOICING_MISSING_BT_89';
     case MISSING_BT_90 = 'EINVOICING_MISSING_BT_90';
     case MISSING_BT_91 = 'EINVOICING_MISSING_BT_91';
+    case INVALID_BT_102 = 'EINVOICING_INVALID_BT_102';
+    case UNSUPPORTED_BT_102 = 'EINVOICING_UNSUPPORTED_BT_102';
     case MISSING_BT_103 = 'EINVOICING_MISSING_BT_103';
     case MISSING_BT_129 = 'EINVOICING_MISSING_BT_129';
     case INVALID_BT_129 = 'EINVOICING_INVALID_BT_129';
+    case MISSING_BT_130 = 'EINVOICING_MISSING_BT_130';
+    case INVALID_BT_130 = 'EINVOICING_INVALID_BT_130';
     case MISSING_BT_146 = 'EINVOICING_MISSING_BT_146';
+    case INVALID_BT_151 = 'EINVOICING_INVALID_BT_151';
+    case UNSUPPORTED_BT_151 = 'EINVOICING_UNSUPPORTED_BT_151';
     case MISSING_BT_152 = 'EINVOICING_MISSING_BT_152';
     case MISSING_BT_153 = 'EINVOICING_MISSING_BT_153';
     case MISSING_BG_23 = 'EINVOICING_MISSING_BG_23';
     case MISSING_BG_25 = 'EINVOICING_MISSING_BG_25';
+
+    // Steuerkategorie passt nicht zum Steuersatz der Position bzw. des Zuschlags
+    case TAX_CATEGORY_RATE_MISMATCH = 'EINVOICING_TAX_CATEGORY_RATE_MISMATCH';
 
     // Checkout-Snapshot fehlt oder ist ungültig
     case SNAPSHOT_MISSING_TAX_COUNTRY = 'EINVOICING_SNAPSHOT_MISSING_TAX_COUNTRY';
@@ -103,6 +113,13 @@ enum EInvoicingErrorCode: string
             self::MISSING_BT_91 => ['paymentMeansCode'],
             self::MISSING_BT_103,
             self::SNAPSHOT_MISSING_BT_102 => ['chargeReason'],
+            self::INVALID_BT_102,
+            self::UNSUPPORTED_BT_102 => ['chargeReason', 'taxCategory'],
+            self::INVALID_BT_151,
+            self::UNSUPPORTED_BT_151 => ['articleNumber', 'taxCategory'],
+            self::TAX_CATEGORY_RATE_MISMATCH => ['position', 'taxCategory', 'taxRate'],
+            self::MISSING_BT_130 => ['artNr', 'itemPosition'],
+            self::INVALID_BT_130 => ['artNr', 'itemPosition', 'unitCode'],
             self::MISSING_BT_129,
             self::INVALID_BT_129,
             self::MISSING_BT_146,
