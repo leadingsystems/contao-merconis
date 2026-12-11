@@ -38,9 +38,33 @@ $GLOBALS['MERCONIS_HOOKS']['import_afterUpdatingProductData'][] = array(
     \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
     'afterUpdatingProductData'
 );
+$GLOBALS['MERCONIS_HOOKS']['import_validateRow'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'validateRow'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_beforeWritingProductData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'beforeWritingProductData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_beforeWritingVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'beforeWritingVariantData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_afterInsertingVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'afterInsertingVariantData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_afterUpdatingVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'afterUpdatingVariantData'
+);
 $GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage'][] = array(
     \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook::class,
     'beforeSendingOrderMessage'
+);
+$GLOBALS['MERCONIS_HOOKS']['manipulateProductOrVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingUnitNameDataHook::class,
+    'manipulateProductOrVariantData'
 );
 // [E-Invoicing] END
 

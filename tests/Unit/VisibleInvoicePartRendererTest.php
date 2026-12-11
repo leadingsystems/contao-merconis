@@ -24,6 +24,7 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingFixtureLoader;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingLanguageFileLoaderStub;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingMultiPageOrderBuilder;
 use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingVisiblePartTestSupport;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -43,6 +44,8 @@ final class VisibleInvoicePartRendererTest extends TestCase
 
     private mixed $originalLanguageStrings = null;
 
+    private mixed $originalLanguage = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -51,6 +54,8 @@ final class VisibleInvoicePartRendererTest extends TestCase
         mkdir($this->projectDir, 0775, true);
         $this->languageStringsExisted = array_key_exists('TL_LANG', $GLOBALS);
         $this->originalLanguageStrings = $GLOBALS['TL_LANG'] ?? null;
+        $this->originalLanguage = $GLOBALS['TL_LANGUAGE'] ?? null;
+        $GLOBALS['TL_LANGUAGE'] = 'en';
         EInvoicingLanguageFileLoaderStub::reset();
         EInvoicingConfigStub::$values = ['dateFormat' => 'd.m.Y'];
     }
@@ -65,6 +70,12 @@ final class VisibleInvoicePartRendererTest extends TestCase
             unset($GLOBALS['TL_LANG']);
         }
 
+        if ($this->originalLanguage === null) {
+            unset($GLOBALS['TL_LANGUAGE']);
+        } else {
+            $GLOBALS['TL_LANGUAGE'] = $this->originalLanguage;
+        }
+
         EInvoicingLanguageFileLoaderStub::reset();
         EInvoicingConfigStub::$values = [];
 
@@ -77,7 +88,7 @@ final class VisibleInvoicePartRendererTest extends TestCase
 
         $this->assertTextOrder([
             'Artikelbezeichnung Einzelpreis Menge Preis Steuersatz',
-            'S1-EINV-001: Produkt 1: 19% (S1-EINV-001-produkt-1) 10,00 EUR 1,00 10,00 EUR 19,00 %',
+            'S1-EINV-001: Produkt 1: 19% (S1-EINV-001-produkt-1) 10,00 EUR/Stück 1,00 10,00 EUR 19,00 %',
             'Gesamtwarenwert 10,00 EUR',
             'Zahlung per Vorauskasse: keine Dynamik 0,00 EUR 19,00 %',
             'Versand per Selbstabholung: Keine Dynamik 0,00 EUR 19,00 %',
@@ -93,8 +104,8 @@ final class VisibleInvoicePartRendererTest extends TestCase
         $text = $this->renderFixtureText('S6-EINV-002');
 
         $this->assertTextOrder([
-            '9,99 EUR 3,00 29,97 EUR 19,00 %',
-            '4,99 EUR 1,00 4,99 EUR 7,00 %',
+            '9,99 EUR/Stück 3,00 29,97 EUR 19,00 %',
+            '4,99 EUR/Stück 1,00 4,99 EUR 7,00 %',
             'Gesamtwarenwert 39,95 EUR',
             'Versand per Standardversand: niedrigster Satz 5,90 EUR 7,00 %',
             'Rechnungsbetrag 45,85 EUR',
@@ -188,6 +199,79 @@ final class VisibleInvoicePartRendererTest extends TestCase
         $this->assertTextOrder(['Rechnungsbetrag 11,90 EUR', 'Vorauskasse: keine Dynamik: Zusaetzliche Information'], $text);
     }
 
+    /**
+     * Spec 27, Abschnitt 3.9, "Zahlung": Bei Nettoausgabe stehen
+     * Zahlungsbedingung und Fälligkeitsdatum unverändert direkt unter dem
+     * Rechnungsbetrag, auch nach einem Befreiungstext; darunter folgt die
+     * Zusatzinfo der Zahlungsart.
+     */
+    public function testNetOutputShowsPaymentTermsDirectlyBelowTheInvoiceAmount(): void
+    {
+        $taxedText = $this->renderFixtureText('S1-EINV-001');
+        $exemptText = $this->renderFixtureText('S4-EINV-001');
+
+        self::assertStringContainsString(
+            'zzgl. MwSt. (19,00 %) 1,90 EUR Rechnungsbetrag 11,90 EUR Zahlungsbedingung: Zahlbar innerhalb von 14 Tagen netto.'
+            . ' Fällig am: 17.12.2026 Vorauskasse: keine Dynamik: Zusaetzliche Information',
+            $taxedText
+        );
+        self::assertStringContainsString(
+            'USt-IdNr. des Käufers: FR82542065479 Rechnungsbetrag 10,00 EUR Zahlungsbedingung: Zahlbar innerhalb von 14 Tagen netto.'
+            . ' Fällig am: 17.12.2026',
+            $exemptText
+        );
+    }
+
+    /**
+     * Spec 27, Abschnitt 3.9, "Zahlung": Bei Bruttoausgabe folgen
+     * Zahlungsbedingung und Fälligkeitsdatum den Zeilen der enthaltenen
+     * Umsatzsteuer, damit die Steuerangaben beim Rechnungsbetrag bleiben.
+     */
+    public function testGrossOutputShowsPaymentTermsAfterTheIncludedTaxLines(): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S6-EINV-002');
+        $html = $this->createRenderer()->render($orderData, $invoice, 'de');
+
+        self::assertStringContainsString(
+            'Rechnungsbetrag 45,85 EUR enth. MwSt. (19,00 %) 5,58 EUR enth. MwSt. (7,00 %) 0,71 EUR'
+            . ' Zahlungsbedingung: Zahlbar innerhalb von 14 Tagen netto. Fällig am: 17.12.2026'
+            . ' Vorauskasse: keine Dynamik: Zusaetzliche Information',
+            $this->visibleText($html)
+        );
+        self::assertStringContainsString('</table><div class="payment-terms">', $html);
+    }
+
+    /**
+     * Konstruierter Fall (Bruttoausgabe mit einer Position der
+     * Steuerkategorie K): Der Befreiungstext steht nach den Steuerzeilen,
+     * die Zahlungsbedingung nach dem Befreiungstext.
+     */
+    public function testGrossOutputShowsPaymentTermsAfterTheIncludedTaxLinesAndTheExemptionText(): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S6-EINV-002');
+        $invoice = $this->withFirstLineItemTaxCategory($this->withParties($invoice, [], ['vatId' => 'FR82542065479']), 'K');
+
+        $text = $this->visibleText($this->createRenderer()->render($orderData, $invoice, 'de'));
+
+        self::assertStringContainsString(
+            'Rechnungsbetrag 45,85 EUR enth. MwSt. (19,00 %) 5,58 EUR enth. MwSt. (7,00 %) 0,71 EUR'
+            . ' Steuerfrei nach § 4 Nr. 1b UstG, USt-IdNr. des Verkäufers: DE123456789, USt-IdNr. des Käufers: FR82542065479'
+            . ' Zahlungsbedingung: Zahlbar innerhalb von 14 Tagen netto. Fällig am: 17.12.2026',
+            $text
+        );
+    }
+
+    public function testGrossOutputWithoutPaymentTermsShowsNeitherTermsNorDueDate(): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S6-EINV-002', paymentMethodOverrides: ['einvoicingPaymentTermsNote' => '']);
+        $text = $this->visibleText($this->createRenderer()->render($orderData, $invoice, 'de'));
+
+        self::assertNull($invoice->payment['termsNote']);
+        self::assertStringNotContainsString('Zahlungsbedingung:', $text);
+        self::assertStringNotContainsString('Fällig am', $text);
+        self::assertStringContainsString('enth. MwSt. (7,00 %) 0,71 EUR Vorauskasse: keine Dynamik: Zusaetzliche Information', $text);
+    }
+
     public function testBuyerCountryNameAppearsOnlyWhenItDiffersFromTheShopCountry(): void
     {
         $domesticText = $this->renderFixtureText('S1-EINV-001');
@@ -236,19 +320,20 @@ final class VisibleInvoicePartRendererTest extends TestCase
 
         self::assertSame('LS-Strasse 123', $invoice->buyer['street']);
         $this->assertTextOrder(['LS-Firma GmbH', 'LS-Vorname LS-Nachname', 'LS-Strasse 123', '12345 LS-Stadt', 'RECHNUNG'], $text);
-        $this->assertTextOrder(['Kunden-Nr. 4', 'Best-Nr. 20261202115'], $text);
+        $this->assertTextOrder(['Kunden-Nr. 4', 'Best-Nr. ' . $orderData['orderNr']], $text);
     }
 
     public function testGuestOrderShowsDashAsCustomerNumber(): void
     {
-        $text = $this->renderFixtureText('S1-EINV-001');
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
+        $text = $this->visibleText($this->createRenderer()->render($orderData, $invoice, 'de'));
 
         $this->assertTextOrder([
             'RECHNUNG',
             'Nummer RE-VISIBLE-PART',
             'Datum 03.12.2026',
             'Kunden-Nr. -',
-            'Best-Nr. 2026120293',
+            'Best-Nr. ' . $orderData['orderNr'],
             'Seite {PAGENO} von {nbpg}',
         ], $text);
     }
@@ -262,13 +347,31 @@ final class VisibleInvoicePartRendererTest extends TestCase
         self::assertStringNotContainsString('background-image', $html);
     }
 
-    public function testSellerBlockShowsTaxNumberWithoutVatId(): void
+    #[DataProvider('sellerBlockLanguageProvider')]
+    public function testSellerBlockShowsNameAddressAndVatIdWithoutTaxNumber(string $language, string $expectedVatIdLine, string $taxNumberLabel): void
     {
         [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
-        $text = $this->visibleText($this->createRenderer()->render($orderData, $this->withParties($invoice, ['vatId' => null], []), 'de'));
+        $html = $this->createRenderer()->render($orderData, $invoice, $language);
 
-        self::assertStringContainsString('Steuernummer: 12/345/67890', $text);
-        self::assertStringNotContainsString('USt-IdNr.:', $text);
+        self::assertMatchesRegularExpression('/<td colspan="2" class="seller-block">(.*?)<\/td>/s', $html);
+        preg_match('/<td colspan="2" class="seller-block">(.*?)<\/td>/s', $html, $sellerBlockMatch);
+        self::assertSame(
+            ['Merconis GmbH', 'Shopstraße 1', '12345 Berlin', $expectedVatIdLine],
+            array_map(
+                static fn (string $line): string => html_entity_decode($line, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                explode('<br>', $sellerBlockMatch[1])
+            )
+        );
+        self::assertStringNotContainsString($taxNumberLabel, $this->visibleText($html));
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function sellerBlockLanguageProvider(): iterable
+    {
+        yield 'de' => ['de', 'USt-IdNr.: DE123456789', 'Steuernummer'];
+        yield 'en' => ['en', 'VAT ID: DE123456789', 'Tax number'];
     }
 
     public function testBackgroundImageReplacesTheSellerBlockOnEveryPage(): void
@@ -316,7 +419,7 @@ final class VisibleInvoicePartRendererTest extends TestCase
             'INVOICE',
             'Number RE-VISIBLE-PART',
             'Customer no. -',
-            'Order no. 20261202100',
+            'Order no. ' . $orderData['orderNr'],
             'Page {PAGENO} of {nbpg}',
             'Item name Unit price Quantity Price Tax rate',
             'Total invoiced value of goods 10,00 EUR',
@@ -328,7 +431,10 @@ final class VisibleInvoicePartRendererTest extends TestCase
             'Due date: 17.12.2026',
         ], $text);
         self::assertSame(['en'], $countries->requestedLanguages);
-        self::assertSame([['default', 'en', true], ['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
+        self::assertSame(
+            [['default', null, false], ['einvoicing', null, false], ['default', 'en', true], ['einvoicing', 'en', true]],
+            EInvoicingLanguageFileLoaderStub::$calls
+        );
     }
 
     public function testSpecialCharactersInBuyerNameAreEscaped(): void
@@ -382,8 +488,114 @@ final class VisibleInvoicePartRendererTest extends TestCase
 
         $text = $this->visibleText($this->createRenderer()->render($orderData, $invoice, 'de'));
 
-        self::assertStringContainsString('Steuersatz S1-EINV-001: Produkt 1: 19% 10,00 EUR 1,00', $text);
+        self::assertStringContainsString('Steuersatz S1-EINV-001: Produkt 1: 19% 10,00 EUR/Stück 1,00', $text);
         self::assertStringNotContainsString('S1-EINV-001-produkt-1', $text);
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: int|string|null, 2: string}>
+     */
+    public static function quantityDecimalsProvider(): iterable
+    {
+        yield '0 Stellen ergibt zwei' => ['5.0000', 0, '5,00'];
+        yield '1 Stelle ergibt zwei' => ['2.5000', 1, '2,50'];
+        yield '2 Stellen' => ['2.5000', 2, '2,50'];
+        yield '3 Stellen' => ['1.1250', 3, '1,125'];
+        yield '3 Stellen als Text gespeichert' => ['1.1250', '3', '1,125'];
+        yield '4 Stellen' => ['1.1250', 4, '1,1250'];
+        yield 'Wert fehlt ergibt zwei' => ['1.5000', null, '1,50'];
+        yield 'Tausendertrennzeichen der Bestellung' => ['1234.5000', 0, '1.234,50'];
+    }
+
+    /**
+     * Spec 27, Abschnitt 3.9; Impl 0043, "Menge im sichtbaren Teil": so viele
+     * Nachkommastellen, wie das Produkt erlaubt, mindestens zwei, im
+     * Zahlenformat der Bestellung.
+     */
+    #[DataProvider('quantityDecimalsProvider')]
+    public function testQuantityShowsTheQuantityDecimalsOfTheProductWithAtLeastTwo(string $quantity, int|string|null $quantityDecimals, string $expectedQuantity): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
+        $itemKey = array_key_first($orderData['items']);
+        $orderData['items'][$itemKey]['quantity'] = $quantity;
+
+        if ($quantityDecimals === null) {
+            unset($orderData['items'][$itemKey]['extendedInfo']['_quantityDecimals']);
+        } else {
+            $orderData['items'][$itemKey]['extendedInfo']['_quantityDecimals'] = $quantityDecimals;
+        }
+
+        $html = $this->createRenderer()->render($orderData, $invoice, 'de');
+
+        self::assertStringContainsString('<td class="col-quantity numeric">' . $expectedQuantity . '</td>', $html);
+    }
+
+    /**
+     * @return iterable<string, array{0: array<string, mixed>, 1: string, 2: string}>
+     */
+    public static function quantityUnitProvider(): iterable
+    {
+        yield 'mit Einheit' => [
+            ['_hasQuantityUnit' => true, '_quantityUnit' => 'Stück', '_quantityUnit_customerLanguage' => 'Stück'],
+            'de',
+            '10,00 EUR/Stück',
+        ];
+        yield 'Sprache en: Einheit in der Sprache der Bestellung' => [
+            ['_hasQuantityUnit' => true, '_quantityUnit' => 'Stück', '_quantityUnit_customerLanguage' => 'piece'],
+            'en',
+            '10,00 EUR/piece',
+        ];
+        yield 'ohne Einheit' => [
+            ['_hasQuantityUnit' => false, '_quantityUnit' => '', '_quantityUnit_customerLanguage' => ''],
+            'de',
+            '10,00 EUR',
+        ];
+        yield 'Freitext nur in der Sprache der Bestellung' => [
+            ['_hasQuantityUnit' => false, '_quantityUnit' => '', '_quantityUnit_customerLanguage' => 'roll'],
+            'en',
+            '10,00 EUR/roll',
+        ];
+        yield 'Merkmal gesetzt, aber keine Einheit in der Sprache der Bestellung' => [
+            ['_hasQuantityUnit' => true, '_quantityUnit' => 'Stück', '_quantityUnit_customerLanguage' => ''],
+            'en',
+            '10,00 EUR',
+        ];
+        yield 'Schlüssel fehlt' => [
+            ['_hasQuantityUnit' => true, '_quantityUnit' => 'Stück', '_quantityUnit_customerLanguage' => null],
+            'de',
+            '10,00 EUR',
+        ];
+    }
+
+    /**
+     * Spec 27, Abschnitt 3.9: Mengeneinheit je Position aus dem
+     * Bestell-Snapshot in der Sprache der Bestellung am Einzelpreis; ohne
+     * Mengeneinheit erscheint keine. `null` entfernt den Schlüssel.
+     *
+     * @param array<string, mixed> $extendedInfoOverrides
+     */
+    #[DataProvider('quantityUnitProvider')]
+    public function testQuantityUnitOfTheSnapshotInTheOrderLanguageFollowsTheUnitPrice(array $extendedInfoOverrides, string $language, string $expectedUnitPrice): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
+        $itemKey = array_key_first($orderData['items']);
+
+        foreach ($extendedInfoOverrides as $extendedInfoKey => $extendedInfoValue) {
+            if ($extendedInfoValue === null) {
+                unset($orderData['items'][$itemKey]['extendedInfo'][$extendedInfoKey]);
+                continue;
+            }
+
+            $orderData['items'][$itemKey]['extendedInfo'][$extendedInfoKey] = $extendedInfoValue;
+        }
+
+        $html = $this->createRenderer()->render($orderData, $invoice, $language);
+
+        self::assertStringContainsString('<td class="col-price numeric">' . $expectedUnitPrice . '</td>', $html);
+
+        if ($language === 'en') {
+            self::assertStringNotContainsString('Stück', $html);
+        }
     }
 
     public function testChargeWithoutTaxedAmountShowsNoTaxRate(): void
@@ -442,6 +654,34 @@ final class VisibleInvoicePartRendererTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{0: string}>
+     */
+    public static function whitespaceCommentProvider(): iterable
+    {
+        yield 'Leerzeichen' => ['   '];
+        yield 'Zeilenumbrüche' => ["\n\r\n\n"];
+        yield 'Leerzeichen, Tabulatoren und Zeilenumbrüche' => [" \n\t \r\n "];
+    }
+
+    /**
+     * Spec 27, Abschnitt 3.9: Ein Text nur aus Leerraum wirkt wie ein leerer
+     * Text; der Block entfällt ohne Fehlergrund.
+     */
+    #[DataProvider('whitespaceCommentProvider')]
+    public function testCommentOfOnlyWhitespaceOmitsTheBlockWithoutFailureReason(string $whitespaceComment): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
+        $orderData['paymentMethod_additionalInfo_customerLanguage'] = '';
+        $this->writeCommentFile("<?php\n\nreturn static fn (array \$orderData, string \$language): string => " . var_export($whitespaceComment, true) . ";\n");
+
+        $html = $this->createRenderer()->render($orderData, $invoice, 'de');
+
+        self::assertStringNotContainsString('class="visible-comment"', $html);
+        self::assertStringEndsWith('</div></body></html>', $html);
+        self::assertStringEndsWith('Fällig am: 17.12.2026', $this->visibleText($html));
+    }
+
+    /**
      * Die Funktion läuft mit den Sprachdateien in der Sprache der Bestellung
      * und erhält dieselben Bestelldaten wie der Renderer.
      */
@@ -462,7 +702,7 @@ final class VisibleInvoicePartRendererTest extends TestCase
     {
         [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
         $this->writeCommentFile("<?php\n\nreturn static fn (array \$orderData, string \$language): int => 7;\n");
-        $GLOBALS['TL_LANG'] = ['MSC' => ['marker' => 'loaded-before-rendering']];
+        $languageStringsBeforeRendering = $this->loadLanguageFilesInTheCurrentLanguage();
 
         try {
             $this->createRenderer()->render($orderData, $invoice, 'de');
@@ -476,7 +716,7 @@ final class VisibleInvoicePartRendererTest extends TestCase
             );
         }
 
-        self::assertSame(['MSC' => ['marker' => 'loaded-before-rendering']], $GLOBALS['TL_LANG']);
+        self::assertSame($languageStringsBeforeRendering, $GLOBALS['TL_LANG']);
     }
 
     public function testFeeInfoFollowsTheMethodTitle(): void
@@ -563,17 +803,47 @@ final class VisibleInvoicePartRendererTest extends TestCase
     public function testRestoresThePreviouslyLoadedLanguageStrings(): void
     {
         [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
-        $GLOBALS['TL_LANG'] = ['MSC' => ['marker' => 'loaded-before-rendering']];
+        $languageStringsBeforeRendering = $this->loadLanguageFilesInTheCurrentLanguage();
 
         $this->createRenderer()->render($orderData, $invoice, 'de');
 
-        self::assertSame(['MSC' => ['marker' => 'loaded-before-rendering']], $GLOBALS['TL_LANG']);
-        self::assertSame([['default', 'de', true], ['einvoicing', 'de', true]], EInvoicingLanguageFileLoaderStub::$calls);
+        self::assertSame($languageStringsBeforeRendering, $GLOBALS['TL_LANG']);
+        self::assertSame(
+            [['default', null, false], ['einvoicing', null, false], ['default', 'de', true], ['einvoicing', 'de', true]],
+            EInvoicingLanguageFileLoaderStub::$calls
+        );
+    }
 
+    /**
+     * Impl 0049: Sind die Dateien im Request noch nicht geladen, enthält
+     * `$GLOBALS['TL_LANG']` danach die Texte der aktuellen Sprache, nicht die
+     * der Bestellung.
+     */
+    public function testLeavesTheTextsOfTheCurrentLanguageWhenNoneWereLoadedBefore(): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-001');
         unset($GLOBALS['TL_LANG']);
+
         $this->createRenderer()->render($orderData, $invoice, 'de');
 
-        self::assertArrayNotHasKey('TL_LANG', $GLOBALS);
+        self::assertSame('loaded-by-stub-en', $GLOBALS['TL_LANG']['MSC']['textDirection']);
+        self::assertSame('piece', $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['einvoicingUnitName']['H87']);
+    }
+
+    /**
+     * Stand vor dem Rendern: weitere Texte und beide Dateien in der aktuellen
+     * Sprache geladen; das Protokoll des Stubs beginnt danach leer.
+     *
+     * @return array<string, mixed>
+     */
+    private function loadLanguageFilesInTheCurrentLanguage(): array
+    {
+        $GLOBALS['TL_LANG'] = ['MSC' => ['marker' => 'loaded-before-rendering']];
+        EInvoicingLanguageFileLoaderStub::loadLanguageFile('default');
+        EInvoicingLanguageFileLoaderStub::loadLanguageFile('einvoicing');
+        EInvoicingLanguageFileLoaderStub::$calls = [];
+
+        return $GLOBALS['TL_LANG'];
     }
 
     private function renderFixtureText(string $fixtureId): string
@@ -627,6 +897,32 @@ final class VisibleInvoicePartRendererTest extends TestCase
             $invoice->shipTo,
             $invoice->payment,
             $invoice->lineItems,
+            $invoice->documentCharges,
+            $invoice->taxSummaries,
+            $invoice->totals,
+            $invoice->notes,
+            $invoice->buyerReference
+        );
+    }
+
+    private function withFirstLineItemTaxCategory(SemanticInvoice $invoice, string $taxCategoryCode): SemanticInvoice
+    {
+        $lineItems = $invoice->lineItems;
+        $lineItems[array_key_first($lineItems)]['taxCategoryCode'] = $taxCategoryCode;
+
+        return new SemanticInvoice(
+            $invoice->guidelineId,
+            $invoice->invoiceTypeCode,
+            $invoice->invoiceNumber,
+            $invoice->orderNumber,
+            $invoice->invoiceDate,
+            $invoice->deliveryDate,
+            $invoice->currencyCode,
+            $invoice->seller,
+            $invoice->buyer,
+            $invoice->shipTo,
+            $invoice->payment,
+            $lineItems,
             $invoice->documentCharges,
             $invoice->taxSummaries,
             $invoice->totals,

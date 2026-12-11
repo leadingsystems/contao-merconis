@@ -28,8 +28,9 @@ declare(strict_types=1);
  *     erhält, z. B. `$orderData['orderNr']` oder
  *     `$orderData['customerData']['personalData']`.
  *   - `$language` (string): die Sprache der Bestellung, z. B. 'de' oder 'en'.
- * - Die Funktion gibt HTML als Text (string) zurück. Ein leerer Text bedeutet:
- *   kein Kommentarblock.
+ * - Die Funktion gibt HTML als Text (string) zurück. Ein leerer Text oder ein
+ *   Text nur aus Leerraum (Leerzeichen, Zeilenumbrüche) bedeutet: kein
+ *   Kommentarblock.
  * - Das HTML erscheint unverändert. Werte aus den Bestelldaten vor der Ausgabe
  *   selbst maskieren, z. B. mit `htmlspecialchars()`.
  * - Die Datei wird bei jeder Erzeugung einer E-Rechnung neu eingebunden. Darin

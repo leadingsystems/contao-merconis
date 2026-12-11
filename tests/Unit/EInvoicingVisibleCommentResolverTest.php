@@ -56,6 +56,8 @@ final class EInvoicingVisibleCommentResolverTest extends TestCase
     {
         yield 'leerer Text' => [''];
         yield 'nur Leerraum' => ["  \n\t"];
+        yield 'nur Leerzeichen' => ['   '];
+        yield 'nur Zeilenumbrüche' => ["\n\r\n\r"];
     }
 
     #[DataProvider('emptyTextProvider')]

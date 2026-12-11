@@ -15,37 +15,61 @@ use PHPUnit\Framework\MockObject\MockObject;
 /**
  * Ersetzt `System::loadLanguageFile()` in Unit-Tests. Lädt die
  * E-Rechnungs-Sprachdateien des Bundles wie Contao (zuerst `en`, dann die
- * angeforderte Sprache) und verändert zusätzlich einen weiteren Schlüssel
- * in `$GLOBALS['TL_LANG']`, wie es Contao mit `MSC.textDirection` tut.
+ * angeforderte Sprache; eine Sprache ohne eigene Datei wird übersprungen)
+ * und verändert zusätzlich einen weiteren Schlüssel in `$GLOBALS['TL_LANG']`,
+ * wie es Contao mit `MSC.textDirection` tut. Ohne Sprache gilt
+ * `$GLOBALS['TL_LANGUAGE']`; wie bei Contao überspringt ein Aufruf ohne
+ * `$noCache` das Laden, wenn die Datei zuletzt in dieser Sprache geladen
+ * wurde. Protokolliert werden die übergebenen Argumente. `$throwOnLoad`
+ * lässt nur das Laden mit `$noCache` (Sprachwechsel) nach dem Einbinden
+ * scheitern.
  */
 final class EInvoicingLanguageFileLoaderStub
 {
     /**
-     * @var list<array{0: string, 1: string, 2: bool}>
+     * @var list<array{0: string, 1: string|null, 2: bool}>
      */
     public static array $calls = [];
 
     public static bool $throwOnLoad = false;
 
+    /**
+     * @var array<string, string>
+     */
+    private static array $lastLoadedLanguages = [];
+
     public static function reset(): void
     {
         self::$calls = [];
         self::$throwOnLoad = false;
+        self::$lastLoadedLanguages = [];
     }
 
-    public static function loadLanguageFile(string $name, string $language, bool $noCache = false): void
+    public static function loadLanguageFile(string $name, ?string $language = null, bool $noCache = false): void
     {
         self::$calls[] = [$name, $language, $noCache];
 
-        $languagesToLoad = $language === 'en' ? ['en'] : ['en', $language];
+        $resolvedLanguage = $language ?? ($GLOBALS['TL_LANGUAGE'] ?? 'en');
 
-        foreach ($languagesToLoad as $languageToLoad) {
-            require __DIR__ . '/../../src/Resources/contao/languages/' . $languageToLoad . '/' . $name . '.php';
+        if (!$noCache && (self::$lastLoadedLanguages[$name] ?? null) === $resolvedLanguage) {
+            return;
         }
 
-        $GLOBALS['TL_LANG']['MSC']['textDirection'] = 'loaded-by-stub-' . $language;
+        self::$lastLoadedLanguages[$name] = $resolvedLanguage;
 
-        if (self::$throwOnLoad) {
+        $languagesToLoad = $resolvedLanguage === 'en' ? ['en'] : ['en', $resolvedLanguage];
+
+        foreach ($languagesToLoad as $languageToLoad) {
+            $languageFile = __DIR__ . '/../../src/Resources/contao/languages/' . $languageToLoad . '/' . $name . '.php';
+
+            if (is_file($languageFile)) {
+                require $languageFile;
+            }
+        }
+
+        $GLOBALS['TL_LANG']['MSC']['textDirection'] = 'loaded-by-stub-' . $resolvedLanguage;
+
+        if (self::$throwOnLoad && $noCache) {
             throw new \RuntimeException('Language file loading failed.');
         }
     }

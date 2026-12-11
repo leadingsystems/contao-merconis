@@ -3,10 +3,17 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\Tests\Integration;
 
+require_once __DIR__ . '/../Support/EInvoicingContaoLanguageTestSupport.php';
+
 use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingDcaHook;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
+use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingContaoLanguageTestSupport;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * Der DCA-Hook lädt die Texte über den echten Contao-Sprachdatei-Lader
+ * (Impl 0048); jeder Test beginnt wie ein Request ohne geladene Sprachdatei.
+ */
 final class EInvoicingDcaHookTest extends TestCase
 {
     private const CONFIG_FILE = __DIR__ . '/../../src/Resources/contao/config/config.php';
@@ -15,9 +22,18 @@ final class EInvoicingDcaHookTest extends TestCase
 
     private EInvoicingDcaHook $hook;
 
+    /**
+     * @var array<string, mixed>
+     */
+    private array $languageState;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        EInvoicingContaoLanguageTestSupport::bootHostProjectContainer();
+        $this->languageState = EInvoicingContaoLanguageTestSupport::captureLanguageState();
+        EInvoicingContaoLanguageTestSupport::startRequestInLanguage('de');
 
         $this->hook = new EInvoicingDcaHook();
 
@@ -29,17 +45,15 @@ final class EInvoicingDcaHookTest extends TestCase
             $GLOBALS['TL_DCA']['tl_ls_shop_payment_methods'],
             $GLOBALS['TL_DCA']['tl_ls_shop_product'],
             $GLOBALS['TL_DCA']['tl_ls_shop_variant'],
-            $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze'],
-            $GLOBALS['TL_LANG']['lsShopEinvoicing'],
-            $GLOBALS['TL_LANG']['tl_lsShopSettings'],
-            $GLOBALS['TL_LANG']['tl_member'],
-            $GLOBALS['TL_LANG']['tl_member_group'],
-            $GLOBALS['TL_LANG']['tl_ls_shop_orders'],
-            $GLOBALS['TL_LANG']['tl_ls_shop_payment_methods'],
-            $GLOBALS['TL_LANG']['tl_ls_shop_product'],
-            $GLOBALS['TL_LANG']['tl_ls_shop_variant'],
-            $GLOBALS['TL_LANG']['tl_ls_shop_steuersaetze']
+            $GLOBALS['TL_DCA']['tl_ls_shop_steuersaetze']
         );
+    }
+
+    protected function tearDown(): void
+    {
+        EInvoicingContaoLanguageTestSupport::restoreLanguageState($this->languageState);
+
+        parent::tearDown();
     }
 
     public function testShopSettingsDcaAddsConfiguredFieldsAndLegend(): void
@@ -103,6 +117,44 @@ final class EInvoicingDcaHookTest extends TestCase
             'ls_shop_einvoicingSellerCreditorId',
             $palette
         );
+    }
+
+    /**
+     * Verkäuferstammdaten nach Spec 27, Abschnitt 6.1: Die USt-IdNr. bleibt
+     * das bestehende Feld der EU-Einstellungen; eine Steuernummer gibt es
+     * weder als Feld noch in der Palette (Impl 0041).
+     */
+    public function testShopSettingsEinvoicingLegendListsTheSellerFieldsWithoutTaxNumber(): void
+    {
+        $GLOBALS['TL_LANGUAGE'] = 'de';
+        $GLOBALS['TL_DCA']['tl_lsShopSettings'] = [
+            'palettes' => [
+                'default' => '{basic_legend},ls_shop_country;{euSettings_legend},ls_shop_ownVATID;',
+            ],
+            'fields' => [],
+        ];
+
+        $this->hook->onLoadDataContainer('tl_lsShopSettings');
+
+        $expectedSellerFields = [
+            'ls_shop_einvoicingSellerName',
+            'ls_shop_einvoicingSellerStreet',
+            'ls_shop_einvoicingSellerPostalCode',
+            'ls_shop_einvoicingSellerCity',
+            'ls_shop_einvoicingSellerElectronicAddress',
+            'ls_shop_einvoicingSellerElectronicAddressScheme',
+            'ls_shop_einvoicingSellerIban',
+            'ls_shop_einvoicingSellerBic',
+            'ls_shop_einvoicingSellerCreditorId',
+        ];
+
+        self::assertSame($expectedSellerFields, array_keys($GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']));
+        self::assertSame(
+            1,
+            preg_match('/\{lsShopEinvoicing_legend\},([^;]*);/', $GLOBALS['TL_DCA']['tl_lsShopSettings']['palettes']['default'], $legendMatch)
+        );
+        self::assertSame($expectedSellerFields, explode(',', $legendMatch[1]));
+        self::assertStringContainsString('{euSettings_legend},ls_shop_ownVATID', $GLOBALS['TL_DCA']['tl_lsShopSettings']['palettes']['default']);
     }
 
     /**
@@ -412,7 +464,9 @@ final class EInvoicingDcaHookTest extends TestCase
 
     /**
      * Spec 27, Abschnitt 6.11: Die Auswahl zeigt die Texte in der Sprache des
-     * Backend-Benutzers; eine Sprache ohne eigene Datei erhält die englischen.
+     * Backend-Benutzers; eine Sprache ohne eigene Datei (z. B. `fr`) erhält in
+     * `tl_ls_shop_product` und `tl_ls_shop_payment_methods` die englischen
+     * Auswahltexte (Impl 0048, "Tests").
      *
      * @dataProvider codeListReferenceLanguageProvider
      */
@@ -442,6 +496,8 @@ final class EInvoicingDcaHookTest extends TestCase
             $expectedUnitReference,
             $GLOBALS['TL_DCA']['tl_ls_shop_product']['fields']['einvoicingUnitCode']['reference']['H87']
         );
+        self::assertSame($expectedPaymentMeansReference, $GLOBALS['TL_LANG']['tl_ls_shop_payment_methods']['einvoicingPaymentMeansCodeRef']['58']);
+        self::assertSame($expectedUnitReference, $GLOBALS['TL_LANG']['tl_ls_shop_product']['einvoicingUnitCodeRef']['H87']);
     }
 
     /**

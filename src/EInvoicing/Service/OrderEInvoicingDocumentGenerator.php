@@ -244,7 +244,6 @@ class OrderEInvoicingDocumentGenerator
             'ls_shop_einvoicingSellerStreet' => $config->get('ls_shop_einvoicingSellerStreet'),
             'ls_shop_einvoicingSellerPostalCode' => $config->get('ls_shop_einvoicingSellerPostalCode'),
             'ls_shop_einvoicingSellerCity' => $config->get('ls_shop_einvoicingSellerCity'),
-            'ls_shop_einvoicingSellerTaxNumber' => $config->get('ls_shop_einvoicingSellerTaxNumber'),
             'ls_shop_einvoicingSellerElectronicAddress' => $config->get('ls_shop_einvoicingSellerElectronicAddress'),
             'ls_shop_einvoicingSellerElectronicAddressScheme' => $config->get('ls_shop_einvoicingSellerElectronicAddressScheme'),
             'ls_shop_einvoicingSellerIban' => $config->get('ls_shop_einvoicingSellerIban'),

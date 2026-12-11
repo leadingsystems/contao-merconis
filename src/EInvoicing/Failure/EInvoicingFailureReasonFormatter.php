@@ -78,6 +78,9 @@ final class EInvoicingFailureReasonFormatter
      * `$GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['ls_contao-merconis']`.
      * Der vorherige Zustand von `$GLOBALS['TL_LANG']` wird danach vollständig
      * wiederhergestellt, damit die global geladene Sprache unverändert bleibt.
+     * Vor dem Sichern wird die Datei normal in der aktuellen Sprache geladen,
+     * damit der statische Merker von Contao nach dem Wiederherstellen zum
+     * Inhalt passt (Impl 0049).
      *
      * @return array<string, mixed>
      */
@@ -85,11 +88,14 @@ final class EInvoicingFailureReasonFormatter
     {
         $this->framework->initialize();
 
+        $systemAdapter = $this->framework->getAdapter(System::class);
+        $systemAdapter->loadLanguageFile(self::LANGUAGE_FILE);
+
         $languageStringsExisted = array_key_exists('TL_LANG', $GLOBALS);
         $previousLanguageStrings = $GLOBALS['TL_LANG'] ?? null;
 
         try {
-            $this->framework->getAdapter(System::class)->loadLanguageFile(self::LANGUAGE_FILE, $language, true);
+            $systemAdapter->loadLanguageFile(self::LANGUAGE_FILE, $language, true);
 
             return $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['ls_contao-merconis'];
         } finally {

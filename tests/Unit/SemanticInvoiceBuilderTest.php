@@ -107,6 +107,26 @@ final class SemanticInvoiceBuilderTest extends TestCase
         );
     }
 
+    public function testSellerCarriesTheVatIdentifierAndTheModelHasNoTaxNumber(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+
+        $invoice = (new SemanticInvoiceBuilder())->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0001',
+            new DateTimeImmutable('2026-10-08'),
+            $fieldMapping
+        );
+
+        self::assertSame('DE123456789', $invoice->seller['vatId']);
+        self::assertArrayNotHasKey('taxNumber', $invoice->seller);
+        self::assertArrayNotHasKey('taxNumber', $invoice->buyer);
+    }
+
     public function testBuildReportsMultipleMissingSellerFieldsAsIndividualReasons(): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
@@ -847,11 +867,17 @@ final class SemanticInvoiceBuilderTest extends TestCase
             return $fixtureInput;
         }, [[EInvoicingErrorCode::MISSING_BT_5, []]]];
 
-        yield 'seller tax identifiers missing' => ['S1-EINV-001', 'RE-1', static function (array $fixtureInput): array {
-            unset($fixtureInput[1]['ls_shop_ownVATID'], $fixtureInput[1]['ls_shop_einvoicingSellerTaxNumber']);
+        yield 'seller VAT identifier missing' => ['S1-EINV-001', 'RE-1', static function (array $fixtureInput): array {
+            unset($fixtureInput[1]['ls_shop_ownVATID']);
 
             return $fixtureInput;
-        }, [[EInvoicingErrorCode::MISSING_BT_31_OR_BT_32, []]]];
+        }, [[EInvoicingErrorCode::MISSING_BT_31, []]]];
+
+        yield 'seller VAT identifier blank' => ['S1-EINV-001', 'RE-1', static function (array $fixtureInput): array {
+            $fixtureInput[1]['ls_shop_ownVATID'] = '   ';
+
+            return $fixtureInput;
+        }, [[EInvoicingErrorCode::MISSING_BT_31, []]]];
 
         yield 'seller postal code, country and electronic address missing' => ['S1-EINV-001', 'RE-1', static function (array $fixtureInput): array {
             unset(

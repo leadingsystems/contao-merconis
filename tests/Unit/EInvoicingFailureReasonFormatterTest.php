@@ -20,12 +20,16 @@ final class EInvoicingFailureReasonFormatterTest extends TestCase
 
     private mixed $originalLanguageStrings = null;
 
+    private mixed $originalLanguage = null;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->languageStringsExisted = array_key_exists('TL_LANG', $GLOBALS);
         $this->originalLanguageStrings = $GLOBALS['TL_LANG'] ?? null;
+        $this->originalLanguage = $GLOBALS['TL_LANGUAGE'] ?? null;
+        $GLOBALS['TL_LANGUAGE'] = 'en';
         EInvoicingLanguageFileLoaderStub::reset();
     }
 
@@ -35,6 +39,12 @@ final class EInvoicingFailureReasonFormatterTest extends TestCase
             $GLOBALS['TL_LANG'] = $this->originalLanguageStrings;
         } else {
             unset($GLOBALS['TL_LANG']);
+        }
+
+        if ($this->originalLanguage === null) {
+            unset($GLOBALS['TL_LANGUAGE']);
+        } else {
+            $GLOBALS['TL_LANGUAGE'] = $this->originalLanguage;
         }
 
         EInvoicingLanguageFileLoaderStub::reset();
@@ -77,38 +87,50 @@ final class EInvoicingFailureReasonFormatterTest extends TestCase
         self::assertSame('[EINVOICING_MISSING_BT_27] Der Verkäufername (BT-27) fehlt.', $formatter->format($failureReason, 'de'));
     }
 
-    public function testLoadsTheEInvoicingLanguageFileWithoutCacheForTheRequestedLanguage(): void
+    /**
+     * Impl 0049: zuerst der normale Aufruf in der aktuellen Sprache (ohne
+     * Sprache, ohne `$noCache`), danach die Sprache der Auflösung.
+     */
+    public function testLoadsTheCurrentLanguageNormallyBeforeTheRequestedLanguageWithoutCache(): void
     {
         $this->createFormatter()->format(new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_27), 'de');
 
-        self::assertSame([['einvoicing', 'de', true]], EInvoicingLanguageFileLoaderStub::$calls);
+        self::assertSame([['einvoicing', null, false], ['einvoicing', 'de', true]], EInvoicingLanguageFileLoaderStub::$calls);
     }
 
     public function testRestoresPreviouslyLoadedLanguageStringsAfterResolution(): void
     {
-        $GLOBALS['TL_LANG'] = [
-            'MSC' => ['textDirection' => 'previous-direction', 'previousKey' => 'previous value'],
-            'lsShopEinvoicing' => ['marker' => 'previously loaded language'],
-        ];
+        $GLOBALS['TL_LANG'] = ['MSC' => ['previousKey' => 'previous value']];
+        EInvoicingLanguageFileLoaderStub::loadLanguageFile('einvoicing');
         $languageStringsBeforeResolution = $GLOBALS['TL_LANG'];
 
-        $this->createFormatter()->format(new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_27), 'en');
+        $this->createFormatter()->format(new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_27), 'de');
 
         self::assertSame($languageStringsBeforeResolution, $GLOBALS['TL_LANG']);
     }
 
-    public function testRemovesLanguageStringsAgainWhenNoneWereLoadedBefore(): void
+    /**
+     * Impl 0049: Ist die Datei im Request noch nicht geladen, enthält
+     * `$GLOBALS['TL_LANG']` danach die Texte der aktuellen Sprache, nicht die
+     * der Auflösung; ein weiterer normaler Aufruf ist dann nicht nötig.
+     */
+    public function testLeavesTheTextsOfTheCurrentLanguageWhenNoneWereLoadedBefore(): void
     {
         unset($GLOBALS['TL_LANG']);
 
         $this->createFormatter()->format(new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_27), 'de');
 
-        self::assertArrayNotHasKey('TL_LANG', $GLOBALS);
+        self::assertSame(
+            'The seller name (BT-27) is missing.',
+            $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['ls_contao-merconis']['einvoicingFailureReasons']['EINVOICING_MISSING_BT_27']
+        );
+        self::assertSame('loaded-by-stub-en', $GLOBALS['TL_LANG']['MSC']['textDirection']);
     }
 
     public function testRestoresLanguageStringsWhenLoadingFails(): void
     {
-        $GLOBALS['TL_LANG'] = ['MSC' => ['textDirection' => 'previous-direction']];
+        $GLOBALS['TL_LANG'] = ['MSC' => ['previousKey' => 'previous value']];
+        EInvoicingLanguageFileLoaderStub::loadLanguageFile('einvoicing');
         $languageStringsBeforeResolution = $GLOBALS['TL_LANG'];
         EInvoicingLanguageFileLoaderStub::$throwOnLoad = true;
 

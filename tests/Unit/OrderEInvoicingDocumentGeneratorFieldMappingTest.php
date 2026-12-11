@@ -152,7 +152,12 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
     public function testBothEntryMethodsRenderTheVisiblePartInTheOrderLanguage(): void
     {
         $documentGenerator = $this->createDocumentGenerator();
-        $expectedLanguageFileCalls = [['default', 'de', true], ['einvoicing', 'de', true]];
+        $expectedLanguageFileCalls = [
+            ['default', null, false],
+            ['einvoicing', null, false],
+            ['default', 'de', true],
+            ['einvoicing', 'de', true],
+        ];
 
         $documentGenerator->generateForOrderId((int) $this->orderData['id'], self::INVOICE_NUMBER);
 
@@ -170,7 +175,10 @@ final class OrderEInvoicingDocumentGeneratorFieldMappingTest extends TestCase
 
         $this->createDocumentGenerator()->generateForOrderId((int) $this->orderData['id'], self::INVOICE_NUMBER);
 
-        self::assertSame([['default', 'en', true], ['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
+        self::assertSame(
+            [['default', null, false], ['einvoicing', null, false], ['default', 'en', true], ['einvoicing', 'en', true]],
+            EInvoicingLanguageFileLoaderStub::$calls
+        );
     }
 
     public function testInvalidMappingFilePreventsGenerationWithoutFallbackOnBothEntryMethods(): void

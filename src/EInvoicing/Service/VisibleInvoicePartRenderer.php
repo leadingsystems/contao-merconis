@@ -31,7 +31,7 @@ final class VisibleInvoicePartRenderer
 
     private const LANGUAGE_FILES = ['default', 'einvoicing'];
     private const INTRA_COMMUNITY_SUPPLY_TAX_CATEGORY = 'K';
-    private const QUANTITY_DECIMALS = 2;
+    private const MINIMUM_QUANTITY_DECIMALS = 2;
     private const PERCENTAGE_DECIMALS = 2;
 
     public function __construct(
@@ -46,8 +46,10 @@ final class VisibleInvoicePartRenderer
      * Lädt die Sprachdateien in der Sprache der Bestellung und stellt danach
      * den vorherigen Zustand von `$GLOBALS['TL_LANG']` vollständig wieder her,
      * damit die global geladene Sprache unverändert bleibt (wie Impl 0019,
-     * "Auflösung pro Kanal"). Die Funktion der Kommentar-Datei läuft mit den
-     * Sprachdateien der Bestellung.
+     * "Auflösung pro Kanal"). Vor dem Sichern werden die Dateien normal in der
+     * aktuellen Sprache geladen, damit der statische Merker von Contao nach dem
+     * Wiederherstellen zum Inhalt passt (Impl 0049). Die Funktion der
+     * Kommentar-Datei läuft mit den Sprachdateien der Bestellung.
      *
      * @param array<string, mixed> $orderData Bestelldaten nach dem Rückgriff auf die Mandatsdaten
      *
@@ -57,12 +59,16 @@ final class VisibleInvoicePartRenderer
     {
         $this->framework->initialize();
 
+        $systemAdapter = $this->framework->getAdapter(System::class);
+
+        foreach (self::LANGUAGE_FILES as $languageFile) {
+            $systemAdapter->loadLanguageFile($languageFile);
+        }
+
         $languageStringsExisted = array_key_exists('TL_LANG', $GLOBALS);
         $previousLanguageStrings = $GLOBALS['TL_LANG'] ?? null;
 
         try {
-            $systemAdapter = $this->framework->getAdapter(System::class);
-
             foreach (self::LANGUAGE_FILES as $languageFile) {
                 $systemAdapter->loadLanguageFile($languageFile, $language, true);
             }
@@ -198,6 +204,10 @@ final class VisibleInvoicePartRenderer
             . '</htmlpageheader>';
     }
 
+    /**
+     * Verkäufer-Textblock ohne Hintergrundbild nach Spec 27, Abschnitt 3.9,
+     * "Briefkopf": Name, Anschrift und USt-IdNr. des Verkäufers.
+     */
     private function buildSellerBlock(SemanticInvoice $invoice): string
     {
         $seller = $invoice->seller;
@@ -209,8 +219,6 @@ final class VisibleInvoicePartRenderer
 
         if ($seller['vatId'] !== null) {
             $lines[] = $this->escapeText($this->einvoicingText('sellerVatId', ['vatId' => $seller['vatId']]));
-        } elseif ($seller['taxNumber'] !== null) {
-            $lines[] = $this->escapeText($this->einvoicingText('sellerTaxNumber', ['taxNumber' => $seller['taxNumber']]));
         }
 
         return implode('<br>', $lines);
@@ -249,7 +257,7 @@ final class VisibleInvoicePartRenderer
     /**
      * Positionen wie in der Vorlage: Titel mit Artikelnummer über die volle
      * Breite, darunter Variante bzw. Konfigurator- und Customizer-Referenz,
-     * Einzelpreis mit Mengeneinheit des Produkts, Menge, Gesamtpreis und
+     * Einzelpreis mit der Mengeneinheit des Snapshots, Menge, Gesamtpreis und
      * Steuersatz. Jede Position steht in einer eigenen inneren Tabelle, damit
      * mPDF sie beim Seitenumbruch nicht trennt; der Tabellenkopf wiederholt
      * sich auf jeder Seite. Eine rahmenlose Abstandszeile im Tabellenkopf
@@ -273,7 +281,7 @@ final class VisibleInvoicePartRenderer
                 . '<tr>'
                 . '<td class="col-title item-details">' . $this->escapeText($this->buildItemDetails($item)) . '</td>'
                 . '<td class="col-price numeric">' . $this->escapeText($this->buildItemUnitPrice($orderData, $item)) . '</td>'
-                . '<td class="col-quantity numeric">' . $this->escape($this->formatNumber($orderData, (float) ($item['quantity'] ?? 0), self::QUANTITY_DECIMALS)) . '</td>'
+                . '<td class="col-quantity numeric">' . $this->escape($this->formatQuantity($orderData, $item)) . '</td>'
                 . '<td class="col-total numeric">' . $this->escape($this->formatPrice($orderData, (float) ($item['priceCumulative'] ?? 0))) . '</td>'
                 . '<td class="col-tax numeric">' . $this->escape($this->formatPercentage($orderData, (float) ($item['taxPercentage'] ?? 0))) . '</td>'
                 . '</tr>'
@@ -330,6 +338,13 @@ final class VisibleInvoicePartRenderer
     }
 
     /**
+     * Einzelpreis mit der im Snapshot gespeicherten Mengeneinheit in der
+     * Sprache der Bestellung (Spec 27, Abschnitt 3.9). Maßgeblich ist allein
+     * dieser Wert, nicht `_hasQuantityUnit`: Das Merkmal wird in der
+     * Shop-Sprache ermittelt und fehlt, wenn ein Freitext nur in der Sprache
+     * der Bestellung gepflegt ist (Spec 03, Abschnitt 1.8.1). Ohne
+     * Mengeneinheit erscheint keine.
+     *
      * @param array<string, mixed> $orderData
      * @param array<string, mixed> $item
      */
@@ -337,12 +352,32 @@ final class VisibleInvoicePartRenderer
     {
         $extendedInfo = is_array($item['extendedInfo'] ?? null) ? $item['extendedInfo'] : [];
         $unitPrice = $this->formatPrice($orderData, (float) ($item['price'] ?? 0));
+        $quantityUnit = trim((string) ($extendedInfo['_quantityUnit_customerLanguage'] ?? ''));
 
-        if (!empty($extendedInfo['_hasQuantityUnit'])) {
-            $unitPrice .= '/' . $extendedInfo['_quantityUnit_customerLanguage'];
+        if ($quantityUnit !== '') {
+            $unitPrice .= '/' . $quantityUnit;
         }
 
         return $unitPrice;
+    }
+
+    /**
+     * Menge mit den Mengennachkommastellen des Produkts aus dem Snapshot,
+     * mindestens zwei; ohne gespeicherten Wert mit zwei (Spec 27,
+     * Abschnitt 3.9; Impl 0043, "Menge im sichtbaren Teil").
+     *
+     * @param array<string, mixed> $orderData
+     * @param array<string, mixed> $item
+     */
+    private function formatQuantity(array $orderData, array $item): string
+    {
+        $extendedInfo = is_array($item['extendedInfo'] ?? null) ? $item['extendedInfo'] : [];
+        $quantityDecimals = max(
+            self::MINIMUM_QUANTITY_DECIMALS,
+            (int) ($extendedInfo['_quantityDecimals'] ?? self::MINIMUM_QUANTITY_DECIMALS)
+        );
+
+        return $this->formatNumber($orderData, (float) ($item['quantity'] ?? 0), $quantityDecimals);
     }
 
     /**
@@ -352,7 +387,10 @@ final class VisibleInvoicePartRenderer
      * Umsatzsteuer zwischen Gesamtbetrag und Rechnungsbetrag. Die
      * Steuerzeilen stammen aus den Steueraufschlüsselungen der E-Rechnung
      * (BG-23) und entfallen bei USt-IdNr.-Befreiung. Der Rechnungsbetrag ist
-     * in beiden Fällen `invoicedAmount` (BT-115).
+     * in beiden Fällen `invoicedAmount` (BT-115). Die letzte Zeile ist bei
+     * Nettoausgabe der Rechnungsbetrag, bei Bruttoausgabe die letzte Zeile
+     * der enthaltenen Umsatzsteuer bzw. der Befreiungstext; darauf baut die
+     * Position der Zahlungsbedingung auf.
      *
      * @param array<string, mixed> $orderData
      */
@@ -482,8 +520,10 @@ final class VisibleInvoicePartRenderer
 
     /**
      * Zahlungsbedingung (BT-20) und Fälligkeitsdatum (BT-9) direkt unter dem
-     * Summenblock, nur wenn an der Zahlungsart eine Zahlungsbedingung
-     * gepflegt ist.
+     * Summenblock (Spec 27, Abschnitt 3.9, "Zahlung"): bei Nettoausgabe
+     * direkt unter dem Rechnungsbetrag, bei Bruttoausgabe nach den Zeilen der
+     * enthaltenen Umsatzsteuer und einem Befreiungstext. Ohne
+     * Zahlungsbedingung an der Zahlungsart erscheint keine der beiden Angaben.
      */
     private function buildPaymentTerms(SemanticInvoice $invoice): string
     {

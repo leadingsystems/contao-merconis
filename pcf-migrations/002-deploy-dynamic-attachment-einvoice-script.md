@@ -2,7 +2,8 @@
 
 **Erstellt:** 2026-10-15
 **Aktualisiert:** 2026-12-11 (Geltungsbereich, Kommentar-Datei, Layout, Steuerkategorie,
-Mengeneinheitencode, Bezeichnung der Mengeneinheit)
+Mengeneinheitencode, Bezeichnung der Mengeneinheit, Auswahllisten im Backend,
+CSV-Import des Mengeneinheitencodes, USt-IdNr. des Shops)
 
 ## Kontext
 
@@ -20,6 +21,18 @@ Bringt die Theme-Erweiterung das Script mit, ist diese Migration nicht nötig.
 
 ## Voraussetzungen
 
+### USt-IdNr. des Shops
+
+- Die USt-IdNr. in den Grundeinstellungen (Bereich "Einstellungen bzgl. der Europäischen
+  Union", Feld "Eigene USt-IdNr.") ist Voraussetzung der E-Rechnung. Fehlt sie, wird
+  keine E-Rechnung erzeugt; der Fehlergrund lautet `EINVOICING_MISSING_BT_31`.
+- Die Angabe wird bei jeder Erzeugung aus den Grundeinstellungen gelesen. Nach dem
+  Nachtragen lässt sich die E-Rechnung daher auch für bereits erfasste Bestellungen
+  erzeugen.
+- Eine Steuernummer wird nicht übertragen, weder im XML noch im sichtbaren Teil; ein
+  Feld dafür gibt es nicht. Wurde in einer früheren Fassung im Bereich "E-Rechnung" eine
+  Steuernummer eingetragen, bleibt der Wert wirkungslos.
+
 ### Mengeneinheitencode an Produkten und Varianten
 
 - Jedes Produkt braucht einen Mengeneinheitencode (im Backend am Produkt im Bereich
@@ -34,6 +47,19 @@ Bringt die Theme-Erweiterung das Script mit, ist diese Migration nicht nötig.
 - Massenpflege: in der Produkt- bzw. Variantenliste des Backends über "Mehrere
   bearbeiten" (Feld "Mengeneinheitencode (EN 16931)" auswählen) oder über den
   CSV-Import (Spalte `einvoicingUnitCode`).
+- CSV-Import im Einzelnen:
+  - Die Spalte `einvoicingUnitCode` gilt für Zeilen der Typen `product` und
+    `variant`; in Sprachzeilen (`productLanguage`, `variantLanguage`) wird sie nicht
+    ausgewertet.
+  - Groß- und Kleinschreibung sowie Leerzeichen am Rand spielen keine Rolle
+    (` h87 ` wird als `H87` gespeichert).
+  - Eine leere Zelle oder eine fehlende Spalte ändert den gespeicherten Code nicht.
+    Über den Import lässt sich ein Code daher nicht entfernen und eine Variante nicht
+    auf "Erben vom Hauptprodukt" zurücksetzen; das geht nur im Backend.
+  - Steht in der Spalte ein Code, der nicht in der Codeliste steht, lehnt die Prüfung
+    der Importdatei die ganze Datei ab; es wird nichts importiert. Der Import-Dialog
+    zeigt dann den Status "Datei fehlerhaft"; die Meldung mit den betroffenen
+    Zeilennummern steht im System-Log (Kategorie "MERCONIS IMPORTER").
 - Empfehlung: das Freitextfeld "Mengeneinheit" an Produkt und Variante leer lassen und
   die Einheit allein über den Code pflegen.
 - Installationen, in denen das Feld schon mit dem früheren Vorgabewert `H87` (Stück)
@@ -200,7 +226,8 @@ Schnittstelle:
 - Die Datei gibt eine Funktion zurück. Die Funktion erhält die Bestelldaten (dieselben
   Daten, die das bisherige Rechnungsscript `dynamicAttachment_invoice_01.php` erhält)
   und die Sprache der Bestellung (z. B. `de` oder `en`) und gibt HTML als Text zurück.
-- Ein leerer Text bedeutet: kein Kommentarblock.
+- Ein leerer Text oder ein Text nur aus Leerraum (Leerzeichen, Zeilenumbrüche) bedeutet:
+  kein Kommentarblock.
 - Das HTML erscheint unverändert. Werte aus den Bestelldaten vor der Ausgabe selbst
   maskieren.
 - Die Datei wird bei jeder Erzeugung einer E-Rechnung neu eingebunden; sie darf daher
@@ -259,12 +286,62 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['einvoicingUnitName']['H87'] = 'S
 - Je Code eine Zeile; nicht aufgeführte Codes behalten die mitgelieferte Bezeichnung.
 - Für eine weitere Sprache die Datei im Ordner dieser Sprache anlegen (z. B.
   `contao/languages/fr/einvoicing.php`).
-- Die Einstellung betrifft nur die Ausgabe im Shop. Die Auswahl im Backend (z. B.
-  "H87 - Stück") und der Code in der E-Rechnung bleiben unverändert.
+- Dieser Eintrag betrifft nur die Ausgabe im Shop. Die Auswahl im Backend hat eigene
+  Einträge (siehe "Texte der Auswahllisten im Backend"); der Code in der E-Rechnung
+  bleibt unverändert.
 - Bereits erfasste Bestellungen behalten die beim Bestellabschluss gespeicherte
   Mengeneinheit.
 - Nach einer Änderung an der Sprachdatei den Cache leeren: im Contao Manager unter
   "Systemwartung" oder auf der Shell mit `php vendor/bin/contao-console cache:clear`.
+
+### Texte der Auswahllisten im Backend
+
+Die Auswahl des Mengeneinheitencodes an Produkt und Variante und die Auswahl des
+Zahlungsart-Codes an der Zahlungsart zeigen je Code den Code mit seiner Bezeichnung
+(z. B. "H87 - Stück") in der Sprache des angemeldeten Backend-Benutzers. Diese Texte
+lassen sich je Code und Sprache in derselben Sprachdatei der Theme-Erweiterung
+überschreiben, getrennt von der Bezeichnung für die Ausgabe:
+
+```php
+// Auswahl des Mengeneinheitencodes an Produkt und Variante
+$GLOBALS['TL_LANG']['lsShopEinvoicing']['tl_ls_shop_product']['einvoicingUnitCodeRef']['H87'] = 'H87 - Stk.';
+
+// Auswahl des Zahlungsart-Codes an der Zahlungsart
+$GLOBALS['TL_LANG']['lsShopEinvoicing']['tl_ls_shop_payment_methods']['einvoicingPaymentMeansCodeRef']['58'] = '58 - SEPA-Überweisung';
+```
+
+- Die Einträge stehen unter `lsShopEinvoicing`. Einträge in den Sprachdateien der
+  Tabellen (z. B. `tl_ls_shop_product.php` der Theme-Erweiterung) wirken für diese
+  Auswahllisten nicht; die Texte aus `lsShopEinvoicing` ersetzen sie.
+- Für eine Backend-Sprache ohne mitgelieferte Texte (z. B. Französisch) erscheinen die
+  englischen Texte, sofern die Theme-Erweiterung für diese Sprache keine eigenen
+  Einträge hat.
+- Nach einer Änderung den Cache leeren (wie oben).
+
+### Ablageorte und Wirkung
+
+- Sprachdatei der Theme-Erweiterung `contao/languages/<Sprache>/einvoicing.php`:
+  wirkt im Backend (Auswahllisten) und in der Ausgabe im Shop.
+- `files/merconisfiles/theme/languages/<Sprache>/einvoicing.php`: wirkt nur in der
+  Ausgabe im Frontend (z. B. Produktseite, Warenkorb), nicht in den Auswahllisten im
+  Backend.
+
+### Hinweise für Theme-Entwickler
+
+- Im Produkt- und Variantenobjekt (Getter `_quantityUnit`, Datenarrays `mainData` und
+  `currentLanguageData`) steht die eingesetzte Bezeichnung des Codes wie ein Freitext.
+  Wo sie eingesetzt wurde, enthält das Datenarray derselben Sprache zusätzlich den
+  Schlüssel `einvoicingUnitNameApplied` mit dem Code als Wert (z. B. `'H87'`); bei
+  einem gepflegten Freitext fehlt der Schlüssel. Eigene Templates und Erweiterungen am
+  Hook `manipulateProductOrVariantData`, die einen gepflegten Freitext von der
+  Bezeichnung des Codes unterscheiden müssen, prüfen diesen Schlüssel. Er wird nicht
+  gespeichert.
+- Eigene Export-Templates, die die Mengeneinheit über das Produkt- oder
+  Variantenobjekt ausgeben, erhalten ohne Freitext die Bezeichnung des Codes. Wird
+  eine solche Exportdatei wieder importiert, wird die Bezeichnung als Freitext
+  gespeichert. Solche Templates lesen deshalb die gespeicherten Rohdaten oder lassen
+  die Mengeneinheit weg, wenn `einvoicingUnitNameApplied` gesetzt ist. Die
+  mitgelieferten Export-Templates geben keine Mengeneinheit aus.
 
 ## Hinweise
 
@@ -284,7 +361,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['einvoicingUnitName']['H87'] = 'S
   `files/merconisfiles/theme/dynamicAttachmentFiles/images/invoice_background_01.gif`
   gelesen, wie bei der Standard-Rechnung. Ein eigenes Bild ist unter diesem Pfad
   abzulegen. Fehlt das Bild, erscheint oben auf der Rechnung ein Textblock mit Name,
-  Anschrift und USt-IdNr. bzw. Steuernummer des Shops.
+  Anschrift und USt-IdNr. des Shops.
 - Verkauft der Shop an Geschäfts- und Privatkunden, wird empfohlen, Geschäftskunden nur
   über eine Registrierung in einer Mitgliedergruppe mit Nettoausgabe zu bedienen.
   Merconis unterscheidet Geschäfts- und Privatkunden bei der E-Rechnung nicht

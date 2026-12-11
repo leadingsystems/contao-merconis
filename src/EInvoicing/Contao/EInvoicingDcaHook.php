@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace LeadingSystems\MerconisBundle\EInvoicing\Contao;
 
 use Contao\CoreBundle\DataContainer\PaletteManipulator;
+use Contao\System;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingCodeLists;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingTaxResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
@@ -17,6 +18,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Support\PaymentTermsResolver;
 final class EInvoicingDcaHook
 {
     private const LEGEND_KEY = 'lsShopEinvoicing_legend';
+    private const LANGUAGE_FILE = 'einvoicing';
     private const TRANSLATION_DOMAIN = 'lsShopEinvoicing';
     private const TRANSLATION_SCOPE = 'ls_contao-merconis';
 
@@ -27,8 +29,6 @@ final class EInvoicingDcaHook
     private const PRODUCT_TABLE = 'tl_ls_shop_product';
     private const VARIANT_TABLE = 'tl_ls_shop_variant';
     private const TAX_RATES_TABLE = 'tl_ls_shop_steuersaetze';
-
-    private static array $loadedLanguages = [];
 
     public function onLoadDataContainer(string $table): void
     {
@@ -70,29 +70,18 @@ final class EInvoicingDcaHook
     }
 
     /**
-     * Lädt die separaten Sprachdefinitionen nur einmal pro Sprache
-     * und merged sie in die erwarteten `tl_*`-Domains.
+     * Lädt die E-Rechnungs-Texte über den Contao-Sprachdatei-Lader in der
+     * aktuellen Sprache (im Backend die Sprache des Benutzers) und übernimmt
+     * sie in die erwarteten `tl_*`-Domains; die Werte aus `lsShopEinvoicing`
+     * gewinnen. Einträge der Theme-Erweiterung unter `lsShopEinvoicing`
+     * wirken damit auch in der Backend-Auswahl, eine Sprache ohne eigene
+     * Datei erhält über den Contao-Rückfall die englischen Texte (Impl 0048).
      */
     private function loadTranslations(): void
     {
-        $language = $this->resolveLanguage((string) ($GLOBALS['TL_LANGUAGE'] ?? 'en'));
+        System::loadLanguageFile(self::LANGUAGE_FILE);
 
-        if (
-            !isset(self::$loadedLanguages[$language])
-            || !isset($GLOBALS['TL_LANG'][self::TRANSLATION_DOMAIN])
-        ) {
-            $translationFile = __DIR__ . '/../../Resources/contao/languages/' . $language . '/einvoicing.php';
-
-            if (is_file($translationFile)) {
-                require $translationFile;
-            }
-
-            self::$loadedLanguages[$language] = true;
-        }
-
-        $translations = $GLOBALS['TL_LANG'][self::TRANSLATION_DOMAIN] ?? [];
-
-        foreach ($translations as $domain => $domainTranslations) {
+        foreach ($GLOBALS['TL_LANG'][self::TRANSLATION_DOMAIN] as $domain => $domainTranslations) {
             $existingTranslations = $GLOBALS['TL_LANG'][$domain] ?? [];
             $GLOBALS['TL_LANG'][$domain] = array_replace_recursive($existingTranslations, $domainTranslations);
         }
@@ -134,13 +123,6 @@ final class EInvoicingDcaHook
             'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, 'ls_shop_einvoicingSellerCity'),
             'inputType' => 'text',
             'eval' => ['mandatory' => true, 'maxlength' => 255, 'tl_class' => 'w50'],
-        ];
-
-        $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields']['ls_shop_einvoicingSellerTaxNumber'] = [
-            'exclude' => true,
-            'label' => $this->fieldLabel(self::SHOP_SETTINGS_TABLE, 'ls_shop_einvoicingSellerTaxNumber'),
-            'inputType' => 'text',
-            'eval' => ['maxlength' => 64, 'tl_class' => 'w50'],
         ];
 
         $GLOBALS['TL_DCA'][self::SHOP_SETTINGS_TABLE]['fields']['ls_shop_einvoicingSellerElectronicAddress'] = [
@@ -189,7 +171,6 @@ final class EInvoicingDcaHook
                     'ls_shop_einvoicingSellerStreet',
                     'ls_shop_einvoicingSellerPostalCode',
                     'ls_shop_einvoicingSellerCity',
-                    'ls_shop_einvoicingSellerTaxNumber',
                     'ls_shop_einvoicingSellerElectronicAddress',
                     'ls_shop_einvoicingSellerElectronicAddressScheme',
                     'ls_shop_einvoicingSellerIban',
@@ -441,15 +422,6 @@ final class EInvoicingDcaHook
         return is_string($message) && $message !== ''
             ? $message
             : 'Please enter a valid EN 16931 electronic address scheme code from the official code list.';
-    }
-
-    private function resolveLanguage(string $language): string
-    {
-        if (str_starts_with($language, 'de')) {
-            return 'de';
-        }
-
-        return 'en';
     }
 
     /**

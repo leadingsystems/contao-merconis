@@ -231,6 +231,7 @@ final class EInvoicingFailureReporterTest extends TestCase
     public function testGlobalLanguageIsUnchangedAfterTheNotification(): void
     {
         $GLOBALS['TL_LANG'] = ['MSC' => ['textDirection' => 'ltr', 'marker' => 'before']];
+        EInvoicingLanguageFileLoaderStub::loadLanguageFile('einvoicing');
         $languageStringsBefore = $GLOBALS['TL_LANG'];
         $this->messageTypeContext->remember(self::ORDER_ID, self::INVOICE_MESSAGE_TYPE_ID);
         $reporter = $this->createReporter();
@@ -277,7 +278,7 @@ final class EInvoicingFailureReporterTest extends TestCase
             ],
             $this->loggedErrors
         );
-        self::assertSame([['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
+        self::assertSame([['einvoicing', null, false], ['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
     }
 
     public function testManualGenerationWithBlankOrderNumberIsLoggedAsNotAvailable(): void
@@ -333,7 +334,7 @@ final class EInvoicingFailureReporterTest extends TestCase
         $formattedFailureReasons = $reporter->formatFailureReasons($this->createSepaValidationException());
 
         self::assertSame('de', $GLOBALS['TL_LANGUAGE']);
-        self::assertSame([['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
+        self::assertSame([['einvoicing', null, false], ['einvoicing', 'en', true]], EInvoicingLanguageFileLoaderStub::$calls);
         self::assertSame(
             '[EINVOICING_MISSING_BT_89] Payment means code 59 requires the mandate reference (BT-89).',
             $formattedFailureReasons[0]

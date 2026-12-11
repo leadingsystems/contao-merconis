@@ -13,11 +13,16 @@ final class ZugferdXmlGenerator
 {
     private const UNIT_NET_AMOUNT_DECIMALS = 4;
 
+    private const QUANTITY_DECIMALS = 4;
+
     public function generate(SemanticInvoice $invoice): string
     {
         // Die Bibliothek gibt Einzelpreise sonst mit zwei Nachkommastellen aus;
         // BT-146 hat im Bruttomodus vier (Spec 27, Abschnitt 9.2).
         ZugferdSettings::setUnitAmountDecimals(self::UNIT_NET_AMOUNT_DECIMALS);
+        // Mengen ebenso: BT-129 ohne Rundung in der gespeicherten Genauigkeit
+        // der Bestellposition, decimal(12,4) (Spec 27, Abschnitt 9.3).
+        ZugferdSettings::setQuantityDecimals(self::QUANTITY_DECIMALS);
 
         $builder = ZugferdDocumentBuilder::createNew(ZugferdProfiles::PROFILE_EN16931);
 
@@ -75,10 +80,6 @@ final class ZugferdXmlGenerator
 
         if ($invoice->seller['vatId'] !== null) {
             $builder->addDocumentSellerTaxRegistration('VA', $invoice->seller['vatId']);
-        }
-
-        if ($invoice->seller['taxNumber'] !== null) {
-            $builder->addDocumentSellerTaxRegistration('FC', $invoice->seller['taxNumber']);
         }
 
         if ($invoice->buyer['vatId'] !== null) {

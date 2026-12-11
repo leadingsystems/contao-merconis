@@ -197,6 +197,30 @@ final class EInvoicingErrorCodeCatalogTest extends TestCase
         }
     }
 
+    /**
+     * Die USt-IdNr. des Verkäufers ist Voraussetzung (Spec 27, Abschnitte 3.3
+     * und 6.1; Impl 0041): Die Beschreibung nennt das Feld der
+     * Grundeinstellungen mit seiner Backend-Bezeichnung.
+     */
+    #[DataProvider('languageProvider')]
+    public function testSellerVatIdentifierCodeNamesTheFieldOfTheBasicSettings(string $language): void
+    {
+        $description = $this->loadDescriptionsByCode($language)[EInvoicingErrorCode::MISSING_BT_31->value];
+        [$fieldLabel, $settingsName] = $language === 'de'
+            ? ['Eigene USt-IdNr.', 'Grundeinstellungen']
+            : ['Own VAT ident number', 'basic settings'];
+
+        self::assertSame([], EInvoicingErrorCode::MISSING_BT_31->parameterNames());
+        self::assertIsString($description);
+        self::assertStringContainsString('BT-31', $description);
+        self::assertStringContainsString('"' . $fieldLabel . '"', $description);
+        self::assertStringContainsString($settingsName, $description);
+        self::assertStringContainsString(
+            "['ls_shop_ownVATID']\t\t\t\t= array('" . $fieldLabel . "'",
+            (string) file_get_contents(__DIR__ . '/../../src/Resources/contao/languages/' . $language . '/tl_lsShopSettings.php')
+        );
+    }
+
     #[DataProvider('languageProvider')]
     public function testMerchantNotificationTextsExistWithTheExpectedPlaceholders(string $language): void
     {

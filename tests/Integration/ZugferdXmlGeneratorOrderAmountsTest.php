@@ -87,6 +87,38 @@ final class ZugferdXmlGeneratorOrderAmountsTest extends TestCase
     }
 
     /**
+     * BT-129 in der gespeicherten Genauigkeit ohne Rundung (Spec 27,
+     * Abschnitt 9.3; Impl 0043, "Menge BT-129"): 1,125 ergibt `1.1250`,
+     * BT-146 und BT-131 bleiben unverändert.
+     */
+    public function testBilledQuantityWithThreeDecimalsIsWrittenWithFourDecimalsWithoutRounding(): void
+    {
+        $fixtureInput = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $firstItemKey = array_key_first($fixtureInput[0]['items']);
+        $fixtureInput[0]['items'][$firstItemKey]['quantity'] = '1.1250';
+        $fixtureInput[0]['items'][$firstItemKey]['priceCumulative'] = '11.2500';
+        $fixtureInput[0]['tax']['2']['taxAmount'] = 2.14;
+        $fixtureInput[0]['invoicedAmount'] = '13.3900';
+
+        $xpath = $this->generateXpath($fixtureInput);
+
+        self::assertSame(['1.1250'], $this->xpathStrings($xpath, '//ram:SpecifiedLineTradeDelivery/ram:BilledQuantity'));
+        self::assertSame(['10.0000'], $this->xpathStrings($xpath, '//ram:NetPriceProductTradePrice/ram:ChargeAmount'));
+        self::assertSame(['11.25'], $this->xpathStrings($xpath, '//ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount'));
+        self::assertSame('13.39', $xpath->evaluate('string(' . self::SUMMATION_PATH . '/ram:DuePayableAmount)'));
+    }
+
+    public function testWholeBilledQuantityIsWrittenWithFourDecimals(): void
+    {
+        $netXpath = $this->generateXpath(EInvoicingFixtureLoader::loadFixtureInput('S2-EINV-010'));
+        $grossXpath = $this->generateXpath($this->grossOrderInput());
+
+        self::assertSame(['1.0000', '1.0000'], $this->xpathStrings($netXpath, '//ram:SpecifiedLineTradeDelivery/ram:BilledQuantity'));
+        self::assertSame(['3.0000', '1.0000'], $this->xpathStrings($grossXpath, '//ram:SpecifiedLineTradeDelivery/ram:BilledQuantity'));
+        self::assertSame(['H87', 'H87'], $this->xpathStrings($netXpath, '//ram:SpecifiedLineTradeDelivery/ram:BilledQuantity/@unitCode'));
+    }
+
+    /**
      * @param array<int, mixed> $fixtureInput
      */
     private function generateXpath(array $fixtureInput): DOMXPath

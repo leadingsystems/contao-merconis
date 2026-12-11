@@ -26,11 +26,6 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         0 => 'Ort',
         1 => 'Bitte tragen Sie hier den Ort der Verkäuferanschrift für die E-Rechnung ein.',
       ),
-      'ls_shop_einvoicingSellerTaxNumber' => 
-      array (
-        0 => 'Steuernummer',
-        1 => 'Bitte tragen Sie hier optional die Steuernummer des Verkäufers ein.',
-      ),
       'ls_shop_einvoicingSellerElectronicAddress' => 
       array (
         0 => 'Elektronische Adresse',
@@ -2516,6 +2511,10 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
   array (
     'ls_contao-merconis' => 
     array (
+      'einvoicingImport' => 
+      array (
+        'invalidUnitCode' => 'Feldwert für "einvoicingUnitCode" ist ungültig (kein Mengeneinheitencode aus der Codeliste der EN 16931): Zeile(n) Nr. %s',
+      ),
       'einvoicingMerchantNotification' => 
       array (
         'subject' => 'E-Rechnung für Bestellung {orderNumber} konnte nicht erzeugt werden',
@@ -2533,7 +2532,6 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'paymentTermsNote' => 'Zahlungsbedingung: {termsNote}',
         'paymentDueDate' => 'Fällig am: {dueDate}',
         'sellerVatId' => 'USt-IdNr.: {vatId}',
-        'sellerTaxNumber' => 'Steuernummer: {taxNumber}',
       ),
       'einvoicingFailureReasons' => 
       array (
@@ -2548,7 +2546,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'EINVOICING_MISSING_BT_1' => 'Die Rechnungsnummer (BT-1) fehlt.',
         'EINVOICING_MISSING_BT_5' => 'Der Währungscode (BT-5) fehlt.',
         'EINVOICING_MISSING_BT_27' => 'Der Verkäufername (BT-27) fehlt.',
-        'EINVOICING_MISSING_BT_31_OR_BT_32' => 'Es fehlt mindestens eine Steuerkennung des Verkäufers: USt-IdNr. (BT-31) oder Steuernummer (BT-32).',
+        'EINVOICING_MISSING_BT_31' => 'Die USt-IdNr. des Verkäufers (BT-31) fehlt. Ohne sie ist keine gültige E-Rechnung möglich; eine Steuernummer ersetzt sie nicht. Tragen Sie die USt-IdNr. in den Grundeinstellungen im Feld "Eigene USt-IdNr." ein.',
         'EINVOICING_MISSING_BT_34' => 'Die elektronische Adresse des Verkäufers (BT-34) fehlt.',
         'EINVOICING_MISSING_BT_34_1' => 'Das Schema der elektronischen Adresse des Verkäufers (BT-34-1) fehlt.',
         'EINVOICING_INVALID_BT_34_1' => 'Das Schema "{scheme}" der elektronischen Adresse des Verkäufers (BT-34-1) ist kein gültiger EAS-Code.',

@@ -146,13 +146,12 @@ final class SemanticInvoiceBuilder
     private function buildSeller(array $shopSettings, array &$violations): array
     {
         $vatId = $this->optionalString($shopSettings['ls_shop_ownVATID'] ?? null);
-        $taxNumber = $this->optionalString($shopSettings['ls_shop_einvoicingSellerTaxNumber'] ?? null);
         $electronicAddressScheme = EInvoicingCodeLists::normalizeCode(
             $shopSettings['ls_shop_einvoicingSellerElectronicAddressScheme'] ?? null
         );
 
-        if ($vatId === null && $taxNumber === null) {
-            $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_31_OR_BT_32);
+        if ($vatId === null) {
+            $violations[] = new EInvoicingFailureReason(EInvoicingErrorCode::MISSING_BT_31);
         }
 
         if ($electronicAddressScheme === null) {
@@ -171,7 +170,6 @@ final class SemanticInvoiceBuilder
             'city' => $this->requireValue($shopSettings, 'ls_shop_einvoicingSellerCity', EInvoicingErrorCode::MISSING_BT_37, $violations),
             'countryCode' => strtoupper($this->requireValue($shopSettings, 'ls_shop_country', EInvoicingErrorCode::MISSING_BT_40, $violations)),
             'vatId' => $vatId,
-            'taxNumber' => $taxNumber,
             'electronicAddress' => $this->requireValue(
                 $shopSettings,
                 'ls_shop_einvoicingSellerElectronicAddress',
@@ -237,7 +235,6 @@ final class SemanticInvoiceBuilder
             ),
             'countryCode' => strtoupper((string) $countryCode),
             'vatId' => $this->optionalString($personalData['VATID'] ?? null),
-            'taxNumber' => null,
             'electronicAddress' => null,
             'electronicAddressScheme' => null,
             'iban' => null,

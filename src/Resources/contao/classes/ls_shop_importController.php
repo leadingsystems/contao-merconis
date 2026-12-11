@@ -347,6 +347,13 @@ class ls_shop_importController
 		 * damit zu jedem Fehler die betroffenen Zeilen festgehalten werden können.
 		 */
 		$rowCounter = 0;
+
+		/*
+		 * Meldungsvorlagen aus dem Hook 'import_validateRow' mit den Zeilennummern,
+		 * in denen sie gemeldet wurden (Schlüssel: Vorlage)
+		 */
+		$arrValidateRowErrors = array();
+
 		while (($row = $this->getImportFileRow()) !== false) {
 			if (
 			    $_SESSION['lsShop']['importFileInfo']['intCurrentlyReadImportFileRow'] == 1
@@ -363,6 +370,28 @@ class ls_shop_importController
 			foreach ($arrDataErrors as $errorKey => $arrErrorDetected) {
 				if ($this->checkDataFor($errorKey, $row)) {
 					$arrDataErrors[$errorKey][] = $rowCounter;
+				}
+			}
+
+			/*
+			 * Zusätzliche Prüfungen durch Erweiterungen: Der Hook erhält die Zeile und ihre Zeilennummer
+			 * und gibt eine Liste von Meldungsvorlagen mit genau einem '%s' für die Zeilennummern zurück.
+			 */
+			if (isset($GLOBALS['MERCONIS_HOOKS']['import_validateRow']) && is_array($GLOBALS['MERCONIS_HOOKS']['import_validateRow'])) {
+				foreach ($GLOBALS['MERCONIS_HOOKS']['import_validateRow'] as $mccb) {
+					$objMccb = System::importStatic($mccb[0]);
+					$arrMessageTemplates = $objMccb->{$mccb[1]}($row, $rowCounter);
+					if (!is_array($arrMessageTemplates)) {
+						continue;
+					}
+					foreach ($arrMessageTemplates as $strMessageTemplate) {
+						if (!is_string($strMessageTemplate) || $strMessageTemplate === '') {
+							continue;
+						}
+						if (!isset($arrValidateRowErrors[$strMessageTemplate]) || !in_array($rowCounter, $arrValidateRowErrors[$strMessageTemplate])) {
+							$arrValidateRowErrors[$strMessageTemplate][] = $rowCounter;
+						}
+					}
 				}
 			}
 		}
@@ -382,6 +411,15 @@ class ls_shop_importController
 				$_SESSION['lsShop']['importFileInfo']['hasError'] = true;
 				$_SESSION['lsShop']['importFileInfo']['arrMessages'][] = sprintf($GLOBALS['TL_LANG']['MSC']['ls_shop']['misc']['importErrors'][$errorKey], $strRowNumbers);
 			}
+		}
+
+		/*
+		 * Meldungen aus dem Hook 'import_validateRow': gleiche Vorlagen werden zu einer Meldung
+		 * mit allen betroffenen Zeilennummern zusammengefasst
+		 */
+		foreach ($arrValidateRowErrors as $strMessageTemplate => $arrRowNumbers) {
+			$_SESSION['lsShop']['importFileInfo']['hasError'] = true;
+			$_SESSION['lsShop']['importFileInfo']['arrMessages'][] = sprintf($strMessageTemplate, implode(', ', $arrRowNumbers));
 		}
 	}
 	
