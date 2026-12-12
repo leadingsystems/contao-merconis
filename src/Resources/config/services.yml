@@ -175,6 +175,18 @@ services:
     arguments:
       $clock: '@merconis.einvoicing.clock'
     public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Snapshot\ContaoDatabaseSnapshotRecordLoader: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Snapshot\EInvoicingSnapshotRecordLoader:
+    alias: LeadingSystems\MerconisBundle\EInvoicing\Snapshot\ContaoDatabaseSnapshotRecordLoader
+  LeadingSystems\MerconisBundle\EInvoicing\Snapshot\EInvoicingSnapshotDeriver:
+    arguments:
+      $recordLoader: '@LeadingSystems\MerconisBundle\EInvoicing\Snapshot\EInvoicingSnapshotRecordLoader'
+  LeadingSystems\MerconisBundle\EInvoicing\Snapshot\EInvoicingSnapshotBackfillOrderRepository:
+    arguments:
+      $connection: '@database_connection'
+  LeadingSystems\MerconisBundle\EInvoicing\Snapshot\EInvoicingSnapshotBackfiller:
+    arguments:
+      $contaoLogger: '@monolog.logger.contao'
   # [E-Invoicing] END
 
   # [E-Invoicing] BEGIN -- Console-Command
@@ -183,6 +195,11 @@ services:
       $clock: '@merconis.einvoicing.clock'
     tags:
       - { name: 'console.command', command: 'merconis:einvoice:export' }
+  LeadingSystems\MerconisBundle\Command\EInvoiceSnapshotBackfillCommand:
+    arguments:
+      $clock: '@merconis.einvoicing.clock'
+    tags:
+      - { name: 'console.command', command: 'merconis:einvoice:backfill-snapshot' }
   # [E-Invoicing] END
 
   LeadingSystems\MerconisBundle\EventListener\GetPageLayoutListener:

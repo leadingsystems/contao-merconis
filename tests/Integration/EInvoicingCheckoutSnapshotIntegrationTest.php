@@ -13,6 +13,7 @@ final class EInvoicingCheckoutSnapshotIntegrationTest extends TestCase
     private const CONFIG_FILE = __DIR__ . '/../../src/Resources/contao/config/config.php';
     private const ORDERS_DCA_FILE = __DIR__ . '/../../src/Resources/contao/dca/tl_ls_shop_orders.php';
     private const CHECKOUT_SNAPSHOT_HOOK_FILE = __DIR__ . '/../../src/EInvoicing/Contao/EInvoicingCheckoutSnapshotHook.php';
+    private const SNAPSHOT_DERIVER_FILE = __DIR__ . '/../../src/EInvoicing/Snapshot/EInvoicingSnapshotDeriver.php';
 
     public function testEinvoicingConfigRegistersCheckoutSnapshotHooks(): void
     {
@@ -51,7 +52,9 @@ final class EInvoicingCheckoutSnapshotIntegrationTest extends TestCase
 
     public function testCheckoutSnapshotHookPersistsSepaSpecificOrderSnapshotFields(): void
     {
-        $hookContents = (string) file_get_contents(self::CHECKOUT_SNAPSHOT_HOOK_FILE);
+        // Die Ableitung teilen Bestellabschluss und Snapshot-Nachtrag im `EInvoicingSnapshotDeriver`.
+        $hookContents = (string) file_get_contents(self::CHECKOUT_SNAPSHOT_HOOK_FILE)
+            . (string) file_get_contents(self::SNAPSHOT_DERIVER_FILE);
 
         self::assertStringContainsString('=== EInvoicingCodeLists::SEPA_DIRECT_DEBIT_CODE', $hookContents);
         self::assertStringContainsString("loadRecordById('tl_member', \$memberId)", $hookContents);

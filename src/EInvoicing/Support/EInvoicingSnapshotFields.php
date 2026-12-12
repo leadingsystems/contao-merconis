@@ -26,6 +26,7 @@ final class EInvoicingSnapshotFields
     public const ORDER_CREDITOR_ID_ORDER_KEY = 'einvoicingCreditorId';
     public const ORDER_DEBTOR_IBAN_COLUMN = 'einvoicingDebtorIban';
     public const ORDER_DEBTOR_IBAN_ORDER_KEY = 'einvoicingDebtorIban';
+    public const ORDER_SNAPSHOT_BACKFILLED_AT_COLUMN = 'einvoicingSnapshotBackfilledAt';
     public const TAX_CONFIGURATION_CATEGORY_FIELD = 'einvoicingTaxCategory';
     public const ITEM_TAX_CATEGORY_CODE = 'einvoicingTaxCategory';
     public const ITEM_UNIT_CODE = 'einvoicingUnitCode';

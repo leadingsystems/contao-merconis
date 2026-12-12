@@ -103,7 +103,8 @@ $GLOBALS['TL_DCA']['tl_ls_shop_orders'] = array(
 			paymentMethod_einvoicingTaxCategory,
 			einvoicingMandateReference,
 			einvoicingCreditorId,
-			einvoicingDebtorIban;
+			einvoicingDebtorIban,
+			einvoicingSnapshotBackfilledAt;
 '
             // [E-Invoicing] END
             . '
@@ -364,6 +365,14 @@ $GLOBALS['TL_DCA']['tl_ls_shop_orders'] = array(
             'inputType' => 'text',
             'eval' => array('readonly' => true, 'disabled' => true, 'tl_class' => 'clr w50'),
             'sql'                     => "varchar(34) NOT NULL default ''"
+        ),
+        // Kennzeichnung des Snapshot-Nachtrags; NULL = Snapshot beim Bestellabschluss
+        'einvoicingSnapshotBackfilledAt' => array(
+            'exclude' => true,
+            'label' => &$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingSnapshotBackfilledAt'],
+            'inputType' => 'text',
+            'eval' => array('rgxp' => 'datim', 'readonly' => true, 'disabled' => true, 'tl_class' => 'clr w50'),
+            'sql'                     => "int(10) unsigned NULL"
         ),
         // [E-Invoicing] END
 

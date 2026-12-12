@@ -35,6 +35,7 @@
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingMandateReference']			= array('Mandatsreferenz (BT-89)');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingCreditorId']				= array('Gläubiger-ID (BT-90)');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingDebtorIban']				= array('Käufer-IBAN (BT-91)');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingSnapshotBackfilledAt']		= array('E-Rechnungs-Snapshot nachgetragen am', 'Zeitpunkt, zu dem fehlende Snapshot-Werte über den Konsolenbefehl merconis:einvoice:backfill-snapshot nachgetragen wurden. Leer: Für diese Bestellung wurde kein Nachtrag ausgeführt.');
 	// [E-Invoicing] END
 	
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['payPalPlus_saleId']								= array('PayPal Plus Transaktionscode');

@@ -35,6 +35,7 @@
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingMandateReference']			= array('Mandate reference (BT-89)');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingCreditorId']				= array('Creditor identifier (BT-90)');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingDebtorIban']				= array('Buyer IBAN (BT-91)');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingSnapshotBackfilledAt']		= array('E-invoicing snapshot backfilled on', 'Time at which missing snapshot values were backfilled with the console command merconis:einvoice:backfill-snapshot. Empty: no backfill was run for this order.');
 	// [E-Invoicing] END
 	
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['payPalPlus_saleId']								= array('PayPal Plus transaction code');
