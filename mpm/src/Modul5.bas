@@ -320,6 +320,13 @@ Private Function csvExportVorabpruefungen(Optional ByVal nurSelektierte As Boole
                 End If
             End If
         ElseIf csvExportIstZeilentyp(aktuelleZeile, "Variant") Then
+            elternproduktZeile = csvExportProduktzeileZuVariante(aktuelleZeile, dicProduktzeilen)
+            If elternproduktZeile > 0 Then
+                If csvExportWertIstAktiv(Cells(elternproduktZeile, zentralwertProduktverwaltungSpalteLöschen).Value) Then
+                    GoTo continueLoop
+                End If
+            End If
+
             If csvExportIstAuswahlwert(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteGaranMode).Value, "Own details") Then
                 If csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeDurationMonths) = "" _
                     Or csvExportTrimmedCellValue(aktuelleZeile, zentralwertProduktverwaltungSpalteGuaranteeBrand) = "" _
@@ -327,7 +334,6 @@ Private Function csvExportVorabpruefungen(Optional ByVal nurSelektierte As Boole
                     fehlendeVariantendaten = csvExportZeilenlisteAnhängen(fehlendeVariantendaten, aktuelleZeile)
                 End If
 
-                elternproduktZeile = csvExportProduktzeileZuVariante(aktuelleZeile, dicProduktzeilen)
                 If elternproduktZeile > 0 Then
                     If csvExportIstAuswahlwert(Cells(elternproduktZeile, zentralwertProduktverwaltungSpalteLgnMode).Value, "Never show") Then
                         varianteMitElternproduktNever = csvExportZeilenlisteAnhängen(varianteMitElternproduktNever, aktuelleZeile)
@@ -378,6 +384,10 @@ Private Function csvExportIstExportZeile(ByVal aktuelleZeile As Long, ByVal nurS
     End If
 
     If csvExportWertIstAktiv(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteImportsperre).Value) Then
+        Exit Function
+    End If
+
+    If csvExportWertIstAktiv(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteLöschen).Value) Then
         Exit Function
     End If
 
