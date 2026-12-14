@@ -596,6 +596,26 @@ final class PaymentAndHeaderDataResolverTest extends TestCase
         );
     }
 
+    public function testBankNameOfTheSellerAccountsIsDecodedAndMissingForRowsWithoutBankNameColumn(): void
+    {
+        $paymentAndHeaderData = $this->resolveSellerAccounts(
+            '[["DE48660400180220870000","COBADEFFXXX","SHK eG"," Commerzbank Karlsruhe "],'
+            . '["DE71666700060014542500","DEUTDESM666","","B&amp;W Bank &#40;Pforzheim&#41;"],'
+            . '["DE02120300000000202051","","",""],'
+            . '["GB82WEST12345698765432","WESTGB2L",""]]'
+        );
+
+        self::assertEquals(
+            [
+                new SellerAccount('DE48660400180220870000', 'COBADEFFXXX', 'SHK eG', 'Commerzbank Karlsruhe'),
+                new SellerAccount('DE71666700060014542500', 'DEUTDESM666', null, 'B&W Bank (Pforzheim)'),
+                new SellerAccount('DE02120300000000202051', null, null, null),
+                new SellerAccount('GB82WEST12345698765432', 'WESTGB2L', null, null),
+            ],
+            $paymentAndHeaderData->sellerAccounts
+        );
+    }
+
     /**
      * @dataProvider unreadableSellerAccountsProvider
      */

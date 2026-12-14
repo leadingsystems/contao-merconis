@@ -32,7 +32,7 @@ final class EInvoicingLanguageKeysTest extends TestCase
             yield $fieldName . ' description' => [[...$shopSettingsScope, $fieldName, '1']];
         }
 
-        foreach (['iban', 'bic', 'accountName'] as $columnKey) {
+        foreach (['iban', 'bic', 'accountName', 'bankName'] as $columnKey) {
             yield 'account column ' . $columnKey => [[...$shopSettingsScope, 'einvoicingSellerAccountColumns', $columnKey]];
         }
 
@@ -81,8 +81,75 @@ final class EInvoicingLanguageKeysTest extends TestCase
             'bic',
             'accountName',
             'remittanceInformation',
+            'bankName',
         ] as $labelKey) {
             yield 'standard invoice label ' . $labelKey => [['MSC', 'ls_contao-merconis', 'einvoicingStandardInvoice', $labelKey]];
+        }
+    }
+
+    /**
+     * Klarnamen für Rechnungsscripts zu jedem Mengeneinheitencode, den die
+     * Ableitung beim Bestellabschluss erzeugen kann
+     * (`spec/product/08-e-invoicing.md`, Abschnitt "Mengeneinheitencode"),
+     * sowie `C62`.
+     *
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function unitNameProvider(): iterable
+    {
+        foreach ([
+            'H87', 'C62', 'MTR', 'MTK', 'MTQ', 'KGM', 'PR', 'SET', 'XSA', 'XRO',
+            'XPA', 'XCT', 'XCX', 'XBJ', 'XPK', 'XBO', 'XCA', 'XTU', 'XBX',
+        ] as $unitCode) {
+            yield 'unit name ' . $unitCode => [['MSC', 'ls_contao-merconis', 'einvoicingUnitNames', $unitCode]];
+        }
+    }
+
+    /**
+     * @dataProvider unitNameProvider
+     *
+     * @param list<string> $keyPath
+     */
+    #[DataProvider('unitNameProvider')]
+    public function testUnitNameExistsAsNonEmptyTextInGermanAndEnglish(array $keyPath): void
+    {
+        $this->testStageKeyExistsAsNonEmptyTextInGermanAndEnglish($keyPath);
+    }
+
+    public function testUnitNamesAreClearNamesInTheLanguageOfTheFile(): void
+    {
+        $germanUnitNames = $this->loadTranslations('de')['MSC']['ls_contao-merconis']['einvoicingUnitNames'];
+        $englishUnitNames = $this->loadTranslations('en')['MSC']['ls_contao-merconis']['einvoicingUnitNames'];
+
+        self::assertSame(['Stück', 'Stück', 'Packung', 'Paar'], [
+            $germanUnitNames['H87'],
+            $germanUnitNames['C62'],
+            $germanUnitNames['XPK'],
+            $germanUnitNames['PR'],
+        ]);
+        self::assertSame(['piece', 'piece', 'package', 'pair'], [
+            $englishUnitNames['H87'],
+            $englishUnitNames['C62'],
+            $englishUnitNames['XPK'],
+            $englishUnitNames['PR'],
+        ]);
+    }
+
+    /**
+     * Maßeinheiten erscheinen als Kurzform, in `de` und `en` gleich.
+     */
+    public function testMeasurementUnitsAreShortFormsIdenticalInGermanAndEnglish(): void
+    {
+        $expectedShortForms = ['MTR' => 'm', 'MTK' => 'm²', 'MTQ' => 'm³', 'KGM' => 'kg'];
+
+        foreach (['de', 'en'] as $language) {
+            $unitNames = $this->loadTranslations($language)['MSC']['ls_contao-merconis']['einvoicingUnitNames'];
+
+            self::assertSame(
+                $expectedShortForms,
+                array_intersect_key($unitNames, $expectedShortForms),
+                'Sprache ' . $language
+            );
         }
     }
 

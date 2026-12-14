@@ -60,20 +60,20 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
     public function testSellerAccountsDiscardCompletelyEmptyRows(): void
     {
         $postedAccounts = json_encode([
-            ['', '', ''],
-            ['DE02120300000000202051', 'BYLADEM1001', 'Muster GmbH'],
-            [' ', "\u{00A0}", '  '],
+            ['', '', '', ''],
+            ['DE02120300000000202051', 'BYLADEM1001', 'Muster GmbH', ''],
+            [' ', "\u{00A0}", '  ', ' '],
         ]);
 
         self::assertSame(
-            '[["DE02120300000000202051","BYLADEM1001","Muster GmbH"]]',
+            '[["DE02120300000000202051","BYLADEM1001","Muster GmbH",""]]',
             EInvoicingShopSettingsCallbacks::validateSellerAccounts($postedAccounts)
         );
     }
 
     public function testSellerAccountsWithOnlyEmptyRowsStoreEmptyList(): void
     {
-        self::assertSame('[]', EInvoicingShopSettingsCallbacks::validateSellerAccounts('[["","",""]]'));
+        self::assertSame('[]', EInvoicingShopSettingsCallbacks::validateSellerAccounts('[["","","",""]]'));
         self::assertSame('[]', EInvoicingShopSettingsCallbacks::validateSellerAccounts('[]'));
     }
 
@@ -92,7 +92,7 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage(
-            'Zeile 2: Bitte tragen Sie eine IBAN ein. BIC und Kontoinhaber sind nur zusammen mit einer IBAN möglich.'
+            'Zeile 2: Bitte tragen Sie eine IBAN ein. BIC, Kontoinhaber und Bankname sind nur zusammen mit einer IBAN möglich.'
         );
 
         EInvoicingShopSettingsCallbacks::validateSellerAccounts($postedAccounts);
@@ -104,6 +104,52 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         $this->expectExceptionMessage('Zeile 1: Bitte tragen Sie eine IBAN ein.');
 
         EInvoicingShopSettingsCallbacks::validateSellerAccounts(json_encode([['', '', 'Muster GmbH']]));
+    }
+
+    public function testSellerAccountsRejectBankNameWithoutIban(): void
+    {
+        $postedAccounts = json_encode([
+            ['DE48660400180220870000', 'COBADEFFXXX', '', 'Commerzbank Karlsruhe'],
+            ['', '', '', 'Deutsche Bank Pforzheim'],
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage(
+            'Zeile 2: Bitte tragen Sie eine IBAN ein. BIC, Kontoinhaber und Bankname sind nur zusammen mit einer IBAN möglich.'
+        );
+
+        EInvoicingShopSettingsCallbacks::validateSellerAccounts($postedAccounts);
+    }
+
+    public function testSellerAccountsStoreTheTrimmedBankNameAsFourthColumn(): void
+    {
+        $postedAccounts = json_encode([
+            ['DE48660400180220870000', 'COBADEFFXXX', 'SHK eG', '  Commerzbank Karlsruhe '],
+            ['DE71666700060014542500', 'DEUTDESM666', '', 'Deutsche Bank Pforzheim'],
+            ['DE02120300000000202051', '', '', ''],
+        ]);
+
+        self::assertSame(
+            '[["DE48660400180220870000","COBADEFFXXX","SHK eG","Commerzbank Karlsruhe"],'
+            . '["DE71666700060014542500","DEUTDESM666","","Deutsche Bank Pforzheim"],'
+            . '["DE02120300000000202051","","",""]]',
+            EInvoicingShopSettingsCallbacks::validateSellerAccounts($postedAccounts)
+        );
+    }
+
+    /**
+     * Gespeicherte Kontenlisten aus der Zeit vor der Spalte Bankname haben
+     * drei Zellen je Zeile; sie bleiben gültig und erhalten einen leeren
+     * Banknamen.
+     */
+    public function testSellerAccountsAcceptStoredRowsWithoutBankNameColumn(): void
+    {
+        self::assertSame(
+            '[["DE48660400180220870000","COBADEFFXXX","",""],["DE71666700060014542500","DEUTDESM666","",""]]',
+            EInvoicingShopSettingsCallbacks::validateSellerAccounts(
+                '[["DE48660400180220870000","COBADEFFXXX",""],["DE71666700060014542500","DEUTDESM666",""]]'
+            )
+        );
     }
 
     public function testSellerAccountsRejectInvalidCheckDigits(): void
@@ -151,7 +197,7 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
             self::assertSame(
                 'Zeile 1: Die IBAN DE49660400180220870000 ist ungültig (Format oder Prüfziffer). '
                 . 'Zeile 1: Der BIC BYLADEM ist ungültig. Ein BIC hat 8 oder 11 Zeichen. '
-                . 'Zeile 2: Bitte tragen Sie eine IBAN ein. BIC und Kontoinhaber sind nur zusammen mit einer IBAN möglich.',
+                . 'Zeile 2: Bitte tragen Sie eine IBAN ein. BIC, Kontoinhaber und Bankname sind nur zusammen mit einer IBAN möglich.',
                 $exception->getMessage()
             );
         }
@@ -164,7 +210,7 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         ]);
 
         self::assertSame(
-            '[["DE48660400180220870000","BYLADEM1001","Muster GmbH"]]',
+            '[["DE48660400180220870000","BYLADEM1001","Muster GmbH",""]]',
             EInvoicingShopSettingsCallbacks::validateSellerAccounts($postedAccounts)
         );
     }
@@ -178,8 +224,8 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         ]);
 
         self::assertSame(
-            '[["DE48660400180220870000","","Zweitkonto & Co. KG"],["GB82WEST12345698765432","WESTGB2L",""],'
-            . '["DE02120300000000202051","BYLADEM1001","Muster GmbH"]]',
+            '[["DE48660400180220870000","","Zweitkonto & Co. KG",""],["GB82WEST12345698765432","WESTGB2L","",""],'
+            . '["DE02120300000000202051","BYLADEM1001","Muster GmbH",""]]',
             EInvoicingShopSettingsCallbacks::validateSellerAccounts($postedAccounts)
         );
     }
@@ -187,7 +233,7 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
     public function testSellerAccountsFillMissingColumnsOfShortRows(): void
     {
         self::assertSame(
-            '[["DE02120300000000202051","",""]]',
+            '[["DE02120300000000202051","","",""]]',
             EInvoicingShopSettingsCallbacks::validateSellerAccounts('[["DE02120300000000202051"]]')
         );
     }
@@ -220,7 +266,7 @@ final class EInvoicingShopSettingsCallbacksTest extends TestCase
         $this->loadShopSettingsTranslations('en');
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Row 1: Please enter an IBAN. BIC and account holder are only possible together with an IBAN.');
+        $this->expectExceptionMessage('Row 1: Please enter an IBAN. BIC, account holder and bank name are only possible together with an IBAN.');
 
         EInvoicingShopSettingsCallbacks::validateSellerAccounts(json_encode([['', 'BYLADEM1001', '']]));
     }

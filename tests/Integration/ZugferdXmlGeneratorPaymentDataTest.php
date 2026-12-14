@@ -75,6 +75,33 @@ final class ZugferdXmlGeneratorPaymentDataTest extends TestCase
         yield 'SEPA credit transfer 58' => ['58'];
     }
 
+    /**
+     * Der Bankname der Verkäuferkonten ist keine Angabe der E-Rechnung
+     * (EN 16931 kennt kein Feld dafür): Das XML mit gepflegten Banknamen ist
+     * identisch mit dem XML derselben Konten ohne Banknamen.
+     *
+     * @dataProvider paymentMeansCodesWithSellerAccountsProvider
+     */
+    #[DataProvider('paymentMeansCodesWithSellerAccountsProvider')]
+    public function testBankNamesOfTheSellerAccountsDoNotChangeTheXml(string $paymentMeansCode): void
+    {
+        $fixtureInput = $this->withPaymentMeansCode(EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001'), $paymentMeansCode);
+
+        $fixtureInputWithoutBankNames = $fixtureInput;
+        $fixtureInputWithoutBankNames[1][EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] = self::TWO_ACCOUNTS;
+
+        $fixtureInputWithBankNames = $fixtureInput;
+        $fixtureInputWithBankNames[1][EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] =
+            '[["DE48660400180220870000","BYLADEM1001","Muster GmbH","Commerzbank Karlsruhe"],'
+            . '["DE02120300000000202051","","","Deutsche Bank Pforzheim"]]';
+
+        $xmlContentWithBankNames = $this->generateXmlContent($fixtureInputWithBankNames);
+
+        self::assertSame($this->generateXmlContent($fixtureInputWithoutBankNames), $xmlContentWithBankNames);
+        self::assertStringNotContainsString('Commerzbank', $xmlContentWithBankNames);
+        self::assertStringNotContainsString('Deutsche Bank', $xmlContentWithBankNames);
+    }
+
     public function testPaymentToBankAccountWithoutSellerAccountHasPaymentMeansWithoutAccount(): void
     {
         $fixtureInput = $this->withPaymentMeansCode(EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001'), '42');

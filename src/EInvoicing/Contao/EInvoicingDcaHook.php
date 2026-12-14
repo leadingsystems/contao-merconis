@@ -250,7 +250,7 @@ final class EInvoicingDcaHook
 
     /**
      * Optionen des Widgets `merconisWidgetMultiText` für die Kontenliste:
-     * drei Textspalten in fester Reihenfolge IBAN, BIC, Kontoinhaber.
+     * vier Textspalten in fester Reihenfolge IBAN, BIC, Kontoinhaber, Bankname.
      */
     private function sellerAccountsWidgetOptions(): string
     {
@@ -262,6 +262,7 @@ final class EInvoicingDcaHook
                     ['type' => 'text', 'label' => $columnLabels['iban']],
                     ['type' => 'text', 'label' => $columnLabels['bic']],
                     ['type' => 'text', 'label' => $columnLabels['accountName']],
+                    ['type' => 'text', 'label' => $columnLabels['bankName']],
                 ],
                 'cssClass' => '',
             ],

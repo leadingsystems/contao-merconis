@@ -9,6 +9,9 @@ namespace LeadingSystems\MerconisBundle\EInvoicing\Model;
  * (BT-86). IBAN und BIC sind normalisiert; leere optionale Angaben sind
  * `null`.
  *
+ * Der Bankname ist keine Angabe der E-Rechnung (EN 16931 kennt kein Feld
+ * dafür); er steht nur für Rechnungsscripts bereit, die ihn ausgeben.
+ *
  * Teil der zugesagten Script-Schnittstelle der E-Rechnungs-Schicht
  * (ADR 0008, Entscheidung 1).
  *
@@ -20,6 +23,7 @@ final class SellerAccount
         public readonly string $iban,
         public readonly ?string $bic,
         public readonly ?string $accountName,
+        public readonly ?string $bankName = null,
     ) {
     }
 }

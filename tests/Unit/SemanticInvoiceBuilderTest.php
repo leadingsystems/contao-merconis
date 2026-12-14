@@ -11,6 +11,7 @@ use LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingShopSettingsCallba
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReason;
+use LeadingSystems\MerconisBundle\EInvoicing\Model\SellerAccount;
 use LeadingSystems\MerconisBundle\EInvoicing\Model\SemanticInvoice;
 use LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver;
 use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
@@ -623,6 +624,33 @@ final class SemanticInvoiceBuilderTest extends TestCase
 
         self::assertSame('68', $invoice->payment['meansCode']);
         self::assertSame([], $invoice->payment['sellerAccounts']);
+    }
+
+    public function testBuildPassesTheBankNamesOfTheSellerAccountsToTheInvoiceRecord(): void
+    {
+        [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates] = EInvoicingFixtureLoader::loadFixtureInput('S1-EINV-001');
+        $orderData[EInvoicingSnapshotFields::ORDER_PAYMENT_MEANS_CODE_ORDER_KEY] = '58';
+        $paymentMethod[EInvoicingSnapshotFields::PAYMENT_METHOD_MEANS_CODE_FIELD] = '58';
+        $shopSettings[EInvoicingShopSettingsCallbacks::SELLER_ACCOUNTS_FIELD] =
+            '[["DE48660400180220870000","COBADEFFXXX","SHK eG","Commerzbank Karlsruhe"],["DE71666700060014542500","DEUTDESM666",""]]';
+
+        $invoice = $this->createSemanticInvoiceBuilder()->build(
+            $orderData,
+            $shopSettings,
+            $paymentMethod,
+            $shippingMethod,
+            $taxRates,
+            'RE-2026-0058',
+            new DateTimeImmutable('2026-10-08')
+        );
+
+        self::assertEquals(
+            [
+                new SellerAccount('DE48660400180220870000', 'COBADEFFXXX', 'SHK eG', 'Commerzbank Karlsruhe'),
+                new SellerAccount('DE71666700060014542500', 'DEUTDESM666', null, null),
+            ],
+            $invoice->payment['sellerAccounts']
+        );
     }
 
     public function testBuildValidatesSepaDirectDebitSnapshotFields(): void

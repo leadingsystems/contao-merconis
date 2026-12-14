@@ -48,12 +48,13 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       ),
       'ls_shop_einvoicingSellerAccounts' => [
         0 => 'Seller accounts',
-        1 => 'Please enter the seller\'s bank accounts here, one account per row: IBAN (required), BIC and account holder (optional). IBAN and BIC are checked when saving and stored without spaces in capital letters. The order applies to the e-invoice and to the standard PDF invoice. For the payment means codes 30, 58 and 42 the e-invoice contains all accounts; codes 30 and 58 require at least one account.',
+        1 => 'Please enter the seller\'s bank accounts here, one account per row: IBAN (required), BIC, account holder and bank name (optional). IBAN and BIC are checked when saving and stored without spaces in capital letters. The order applies to the e-invoice and to the standard PDF invoice. For the payment means codes 30, 58 and 42 the e-invoice contains all accounts; codes 30 and 58 require at least one account. The bank name does not appear in the e-invoice (EN 16931 has no field for it) or on the standard PDF invoice; an invoice script can print it.',
       ],
       'einvoicingSellerAccountColumns' => [
         'iban' => 'IBAN',
         'bic' => 'BIC',
         'accountName' => 'Account holder',
+        'bankName' => 'Bank name',
       ],
       'ls_shop_einvoicingSellerIdentifier' => [
         0 => 'Supplier number',
@@ -81,7 +82,7 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
       ],
       'einvoicingSettingsErrors' => [
         'sellerAccountsUnreadable' => 'The seller accounts could not be read. Please enter the accounts again.',
-        'sellerAccountWithoutIban' => 'Row {row}: Please enter an IBAN. BIC and account holder are only possible together with an IBAN.',
+        'sellerAccountWithoutIban' => 'Row {row}: Please enter an IBAN. BIC, account holder and bank name are only possible together with an IBAN.',
         'sellerAccountInvalidIban' => 'Row {row}: The IBAN {iban} is invalid (format or check digits).',
         'sellerAccountInvalidBic' => 'Row {row}: The BIC {bic} is invalid. A BIC has 8 or 11 characters.',
         'remittanceTemplateUnknownPlaceholder' => 'The template contains unknown placeholders: {placeholders}. Allowed are {invoiceNumber} and {customerNumber}.',
@@ -2548,6 +2549,29 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing'] = array (
         'bic' => 'BIC',
         'accountName' => 'Account holder',
         'remittanceInformation' => 'Payment reference',
+        'bankName' => 'Bank',
+      ),
+      'einvoicingUnitNames' => 
+      array (
+        'H87' => 'piece',
+        'C62' => 'piece',
+        'MTR' => 'm',
+        'MTK' => 'm²',
+        'MTQ' => 'm³',
+        'KGM' => 'kg',
+        'PR' => 'pair',
+        'SET' => 'set',
+        'XSA' => 'sack',
+        'XRO' => 'roll',
+        'XPA' => 'packet',
+        'XCT' => 'carton',
+        'XCX' => 'can',
+        'XBJ' => 'bucket',
+        'XPK' => 'package',
+        'XBO' => 'bottle',
+        'XCA' => 'can',
+        'XTU' => 'tube',
+        'XBX' => 'box',
       ),
       'einvoicingMerchantNotification' => 
       array (

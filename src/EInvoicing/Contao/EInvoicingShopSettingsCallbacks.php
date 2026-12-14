@@ -35,11 +35,14 @@ final class EInvoicingShopSettingsCallbacks
     private const ACCOUNT_COLUMN_IBAN = 0;
     private const ACCOUNT_COLUMN_BIC = 1;
     private const ACCOUNT_COLUMN_ACCOUNT_NAME = 2;
+    private const ACCOUNT_COLUMN_BANK_NAME = 3;
 
     /**
      * `save_callback` der Kontenliste: prüft und normalisiert den ganzen
      * JSON-Wert des Widgets `merconisWidgetMultiText` (Zeilen IBAN, BIC,
-     * Kontoinhaber ohne Schlüssel). Ganz leere Zeilen werden verworfen.
+     * Kontoinhaber, Bankname ohne Schlüssel). Ganz leere Zeilen werden
+     * verworfen. Zeilen aus der Zeit vor der Spalte Bankname haben drei
+     * Zellen; die fehlende Zelle gilt als leer.
      *
      * @throws \RuntimeException Mit der Meldung für das Backend, wenn eine Zeile
      *                           nicht gespeichert werden darf
@@ -70,8 +73,9 @@ final class EInvoicingShopSettingsCallbacks
             $iban = BankAccountIdentifier::normalize(self::accountCell($postedAccountRow, self::ACCOUNT_COLUMN_IBAN));
             $bic = BankAccountIdentifier::normalize(self::accountCell($postedAccountRow, self::ACCOUNT_COLUMN_BIC));
             $accountName = trim(self::accountCell($postedAccountRow, self::ACCOUNT_COLUMN_ACCOUNT_NAME));
+            $bankName = trim(self::accountCell($postedAccountRow, self::ACCOUNT_COLUMN_BANK_NAME));
 
-            if ($iban === '' && $bic === '' && $accountName === '') {
+            if ($iban === '' && $bic === '' && $accountName === '' && $bankName === '') {
                 continue;
             }
 
@@ -88,7 +92,7 @@ final class EInvoicingShopSettingsCallbacks
                 $rowErrorMessages[] = self::errorMessage('sellerAccountInvalidBic', ['{row}' => $rowNumber, '{bic}' => $bic]);
             }
 
-            $sellerAccounts[] = [$iban, $bic, $accountName];
+            $sellerAccounts[] = [$iban, $bic, $accountName, $bankName];
         }
 
         if ($rowErrorMessages !== []) {

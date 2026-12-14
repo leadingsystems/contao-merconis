@@ -121,7 +121,8 @@ final class EInvoicingDcaHookTest extends TestCase
         $accountsField = $fields['ls_shop_einvoicingSellerAccounts'];
         self::assertSame('text', $accountsField['inputType']);
         self::assertSame('Verkäuferkonten', $accountsField['label'][0]);
-        self::assertStringContainsString('IBAN (Pflicht), BIC und Kontoinhaber (optional)', $accountsField['label'][1]);
+        self::assertStringContainsString('IBAN (Pflicht), BIC, Kontoinhaber und Bankname (optional)', $accountsField['label'][1]);
+        self::assertStringContainsString('Der Bankname erscheint nicht in der E-Rechnung', $accountsField['label'][1]);
         self::assertTrue($accountsField['eval']['decodeEntities']);
         self::assertStringContainsString(
             'merconis-component-autostart--merconisWidgetMultiText',
@@ -133,6 +134,7 @@ final class EInvoicingDcaHookTest extends TestCase
                     ['type' => 'text', 'label' => 'IBAN'],
                     ['type' => 'text', 'label' => 'BIC'],
                     ['type' => 'text', 'label' => 'Kontoinhaber'],
+                    ['type' => 'text', 'label' => 'Bankname'],
                 ],
                 'cssClass' => '',
             ],
@@ -219,7 +221,7 @@ final class EInvoicingDcaHookTest extends TestCase
             JSON_THROW_ON_ERROR
         );
 
-        self::assertSame(['IBAN', 'BIC', 'Account holder'], array_column($widgetOptions['arr_fields'], 'label'));
+        self::assertSame(['IBAN', 'BIC', 'Account holder', 'Bank name'], array_column($widgetOptions['arr_fields'], 'label'));
         self::assertSame(
             'no definition',
             $GLOBALS['TL_DCA']['tl_lsShopSettings']['fields']['ls_shop_einvoicingPaidStatusDimension']['eval']['blankOptionLabel']

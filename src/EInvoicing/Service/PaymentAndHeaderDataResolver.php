@@ -68,6 +68,7 @@ final class PaymentAndHeaderDataResolver
     private const ACCOUNT_COLUMN_IBAN = 0;
     private const ACCOUNT_COLUMN_BIC = 1;
     private const ACCOUNT_COLUMN_ACCOUNT_NAME = 2;
+    private const ACCOUNT_COLUMN_BANK_NAME = 3;
 
     /** @var list<string> */
     private const SHOP_SETTINGS_FIELDS = [
@@ -287,10 +288,11 @@ final class PaymentAndHeaderDataResolver
     }
 
     /**
-     * Konten aus der JSON-Liste `[IBAN, BIC, Kontoinhaber]` in der
-     * gespeicherten Reihenfolge. Bei der Erzeugung wird nur normalisiert,
-     * nicht geprüft (Abschnitt 6.1). Ein nicht lesbarer Wert und Zeilen ohne
-     * IBAN ergeben kein Konto.
+     * Konten aus der JSON-Liste `[IBAN, BIC, Kontoinhaber, Bankname]` in der
+     * gespeicherten Reihenfolge; Zeilen ohne Spalte Bankname haben keinen
+     * Banknamen. Bei der Erzeugung wird nur normalisiert, nicht geprüft
+     * (Abschnitt 6.1). Ein nicht lesbarer Wert und Zeilen ohne IBAN ergeben
+     * kein Konto.
      *
      * @param array<string, mixed> $shopSettings
      *
@@ -326,7 +328,8 @@ final class PaymentAndHeaderDataResolver
             $sellerAccounts[] = new SellerAccount(
                 $iban,
                 $this->normalizedBankAccountIdentifier($accountRow[self::ACCOUNT_COLUMN_BIC] ?? null),
-                $this->optionalDecodedString($accountRow[self::ACCOUNT_COLUMN_ACCOUNT_NAME] ?? null)
+                $this->optionalDecodedString($accountRow[self::ACCOUNT_COLUMN_ACCOUNT_NAME] ?? null),
+                $this->optionalDecodedString($accountRow[self::ACCOUNT_COLUMN_BANK_NAME] ?? null)
             );
         }
 
