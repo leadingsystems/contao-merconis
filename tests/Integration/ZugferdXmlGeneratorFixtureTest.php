@@ -82,8 +82,18 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             $this->xpathStrings($xpath, '//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:RateApplicablePercent')
         );
         self::assertSame(
-            $this->canonicalizeXml(EInvoicingFixtureLoader::loadReferenceXml($fixtureId)),
-            $this->canonicalizeXml($xml)
+            [(string) $orderData['orderNr']],
+            $this->xpathStrings($xpath, '//ram:ApplicableHeaderTradeAgreement/ram:SellerOrderReferencedDocument/ram:IssuerAssignedID')
+        );
+        self::assertSame(0.0, $xpath->evaluate('count(//ram:BuyerOrderReferencedDocument)'));
+        self::assertSame(
+            array_values(array_map(static fn (array $orderItem): string => (string) $orderItem['artNr'], $orderData['items'])),
+            $this->xpathStrings($xpath, '//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct/ram:SellerAssignedID')
+        );
+        self::assertSame(0.0, $xpath->evaluate('count(//ram:ApplicableProductCharacteristic)'));
+        self::assertSame(
+            $this->canonicalizeXmlWithoutSellerOrderReference(EInvoicingFixtureLoader::loadReferenceXml($fixtureId)),
+            $this->canonicalizeXmlWithoutSellerOrderReference($xml)
         );
     }
 
@@ -741,11 +751,24 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             && in_array((string) ($orderData['status0' . $paidStatusDimension] ?? ''), $paidStatusValues, true);
     }
 
-    private function canonicalizeXml(string $xml): string
+    /**
+     * Die Referenz-XML stammen unverändert aus dem Quellprojekt
+     * (Implementierungsentscheidungen 0031 und 0039) und enthalten keine
+     * Auftragsreferenz (BT-14). Der Vergleich lässt BT-14 auf beiden Seiten
+     * weg; der Test prüft BT-14 gesondert gegen die Bestellnummer.
+     */
+    private function canonicalizeXmlWithoutSellerOrderReference(string $xml): string
     {
         $document = new DOMDocument();
         $document->preserveWhiteSpace = false;
         $document->loadXML($xml);
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+
+        foreach (iterator_to_array($xpath->query('//ram:ApplicableHeaderTradeAgreement/ram:SellerOrderReferencedDocument') ?: []) as $sellerOrderReference) {
+            $sellerOrderReference->parentNode?->removeChild($sellerOrderReference);
+        }
 
         return (string) $document->C14N();
     }

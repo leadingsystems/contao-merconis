@@ -15,7 +15,10 @@ use DateTimeImmutable;
  * weitere Werte kommen nur hinzu. Die Zahlungs- und Kopfangaben stehen in
  * `payment` (Zahlungskonditionen, Konten, BT-83, Status "bezahlt"),
  * `buyer['identifier']` (BT-46), `seller['identifier']` (BT-29) und
- * `deliveryDate` (BT-72); Texte in der Sprache der Rechnung.
+ * `deliveryDate` (BT-72); Texte in der Sprache der Rechnung. Je Position
+ * trägt `attributes` die Merkmale (BG-32, BT-160/BT-161), die ein Callback
+ * des Hooks `einvoicingItemIdentification` liefert; ohne Callback ist die
+ * Liste leer.
  *
  * @api
  *
@@ -66,6 +69,7 @@ use DateTimeImmutable;
  *   lineId: string,
  *   name: string,
  *   sellerAssignedId: ?string,
+ *   attributes?: list<array{name: string, value: string}>,
  *   quantity: float,
  *   unitCode: string,
  *   unitNetAmount: float,

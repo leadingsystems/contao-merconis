@@ -16,7 +16,7 @@ use LeadingSystems\MerconisBundle\Tests\Support\EInvoicingTestServices;
 use PHPUnit\Framework\TestCase;
 
 /**
- * CII-Pfade von BT-10, BT-46, BT-51, BG-9 (BT-56, BT-57) und der zweiten
+ * CII-Pfade von BT-10, BT-14, BT-46, BT-51, BG-9 (BT-56, BT-57) und der zweiten
  * Adresszeile der Lieferanschrift (BT-76) nach dem technischen Anhang
  * EN16931 des ZUGFeRD-2.5.2-Pakets. Käuferdaten und Lieferadresse enthalten
  * den eingegebenen Text, nicht die Speicherform von Contao. Eine abweichende
@@ -55,7 +55,7 @@ final class ZugferdXmlGeneratorBuyerDataTest extends TestCase
         );
         self::assertSame('Hinterhaus', $xpath->evaluate('string(' . self::SHIP_TO . '/ram:PostalTradeAddress/ram:LineTwo)'));
         self::assertSame(
-            ['BuyerReference', 'SellerTradeParty', 'BuyerTradeParty'],
+            ['BuyerReference', 'SellerTradeParty', 'BuyerTradeParty', 'SellerOrderReferencedDocument'],
             $this->childElementNames($xpath, self::AGREEMENT)
         );
         self::assertSame(

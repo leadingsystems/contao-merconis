@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 namespace LeadingSystems\MerconisBundle\EInvoicing\Service;
 
+use Contao\CoreBundle\Framework\ContaoFramework;
 use Contao\StringUtil;
+use Contao\System;
 use DateTimeImmutable;
 use LeadingSystems\MerconisBundle\EInvoicing\Exception\InvoiceValidationException;
 use LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingErrorCode;
@@ -20,15 +22,30 @@ use function LeadingSystems\Helpers\ls_add;
 use function LeadingSystems\Helpers\ls_div;
 use function LeadingSystems\Helpers\ls_mul;
 
+/**
+ * Die Artikelkennung einer Position belegt der Builder mit der Artikelnummer
+ * der Bestellung (`artNr`) vor und übergibt sie danach jedem Callback des
+ * Merconis-Hooks `einvoicingItemIdentification` (`ITEM_IDENTIFICATION_HOOK`).
+ * Signatur: `(array $identification, array $orderItem, array $order): array`
+ * mit `$identification = ['sellerAssignedId' => ?string, 'attributes' => list<array{name: string, value: string}>]`;
+ * das Ergebnis eines Callbacks geht an den nächsten. Ohne Callback bleibt
+ * BT-155 die Artikelnummer der Bestellung, Merkmale entstehen keine.
+ */
 final class SemanticInvoiceBuilder
 {
+    public const ITEM_IDENTIFICATION_HOOK = 'einvoicingItemIdentification';
+
     private const DEFAULT_GUIDELINE_ID = 'urn:cen.eu:en16931:2017';
     private const DEFAULT_INVOICE_TYPE_CODE = '380';
     private const DEFAULT_BILLED_QUANTITY_UNIT_CODE = EInvoicingCodeLists::DEFAULT_UNIT_CODE;
     private const TAX_TYPE_CODE = 'VAT';
 
+    /**
+     * @param ContaoFramework|null $framework Löst die Callbacks des Hooks `ITEM_IDENTIFICATION_HOOK` auf; ohne Angabe `System::importStatic()`
+     */
     public function __construct(
         private readonly PaymentAndHeaderDataResolver $paymentAndHeaderDataResolver,
+        private readonly ?ContaoFramework $framework = null,
     ) {
     }
 
@@ -46,6 +63,7 @@ final class SemanticInvoiceBuilder
      * @param EInvoicingFieldMapping|null            $fieldMapping Wirksames Feldmapping der Käuferdaten; ohne Angabe das Standardmapping
      *
      * @throws InvoiceValidationException
+     * @throws \UnexpectedValueException Ein Callback des Hooks `ITEM_IDENTIFICATION_HOOK` liefert kein Array
      */
     public function build(
         array $orderData,
@@ -522,10 +540,13 @@ final class SemanticInvoiceBuilder
                 (string) ($item['taxClass'] ?? '')
             );
 
+            $itemIdentification = $this->resolveItemIdentification($item, $orderData, $articleNumber);
+
             $lineItems[] = [
                 'lineId' => (string) $lineId,
                 'name' => $itemName,
-                'sellerAssignedId' => $articleNumber,
+                'sellerAssignedId' => $itemIdentification['sellerAssignedId'],
+                'attributes' => $itemIdentification['attributes'],
                 'quantity' => $quantity,
                 'unitCode' => $this->resolveUnitCode($item),
                 'unitNetAmount' => $unitNetAmount,
@@ -907,6 +928,63 @@ final class SemanticInvoiceBuilder
             ?? $this->optionalString($this->decodedStoredText($extendedInfo['_productTitle'] ?? null))
             ?? $this->optionalString($this->decodedStoredText($item['productTitle'] ?? null))
             ?? $articleNumber;
+    }
+
+    /**
+     * BT-155 und Merkmale (BG-32, BT-160/BT-161) nach den Callbacks des Hooks
+     * `ITEM_IDENTIFICATION_HOOK`. Übernommen werden die Werte als Klartext,
+     * getrimmt; eine leere Artikelkennung ergibt kein BT-155, ein Merkmal ohne
+     * Namen oder Wert entfällt.
+     *
+     * @param array<string, mixed> $item
+     * @param array<string, mixed> $orderData
+     *
+     * @return array{sellerAssignedId: ?string, attributes: list<array{name: string, value: string}>}
+     *
+     * @throws \UnexpectedValueException Ein Callback liefert kein Array
+     */
+    private function resolveItemIdentification(array $item, array $orderData, ?string $articleNumber): array
+    {
+        $identification = ['sellerAssignedId' => $articleNumber, 'attributes' => []];
+        $hookCallbacks = $GLOBALS['MERCONIS_HOOKS'][self::ITEM_IDENTIFICATION_HOOK] ?? [];
+
+        if (!is_array($hookCallbacks) || $hookCallbacks === []) {
+            return $identification;
+        }
+
+        $systemAdapter = $this->framework?->getAdapter(System::class);
+
+        foreach ($hookCallbacks as $hookCallback) {
+            $hookObject = $systemAdapter !== null
+                ? $systemAdapter->importStatic($hookCallback[0])
+                : System::importStatic($hookCallback[0]);
+            $identification = $hookObject->{$hookCallback[1]}($identification, $item, $orderData);
+
+            if (!is_array($identification)) {
+                throw new \UnexpectedValueException(sprintf(
+                    'The callback %s::%s of the Merconis hook "%s" must return an array.',
+                    is_object($hookCallback[0]) ? get_class($hookCallback[0]) : (string) $hookCallback[0],
+                    (string) $hookCallback[1],
+                    self::ITEM_IDENTIFICATION_HOOK
+                ));
+            }
+        }
+
+        $attributes = [];
+
+        foreach (is_array($identification['attributes'] ?? null) ? $identification['attributes'] : [] as $attribute) {
+            $attributeName = is_array($attribute) ? $this->optionalString($attribute['name'] ?? null) : null;
+            $attributeValue = is_array($attribute) ? $this->optionalString($attribute['value'] ?? null) : null;
+
+            if ($attributeName !== null && $attributeValue !== null) {
+                $attributes[] = ['name' => $attributeName, 'value' => $attributeValue];
+            }
+        }
+
+        return [
+            'sellerAssignedId' => $this->optionalString($identification['sellerAssignedId'] ?? null),
+            'attributes' => $attributes,
+        ];
     }
 
     /**

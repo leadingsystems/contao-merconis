@@ -103,6 +103,13 @@ final class ZugferdXmlGenerator
             $builder->setDocumentBuyerReference($invoice->buyerReference);
         }
 
+        // Die Bestellnummer vergibt der Shop: Auftragsreferenz BT-14, nicht BT-13.
+        $orderNumber = trim($invoice->orderNumber);
+
+        if ($orderNumber !== '') {
+            $builder->setDocumentSellerOrderReferencedDocument($orderNumber);
+        }
+
         $this->addPaymentMeans($builder, $invoice);
 
         if (
@@ -138,6 +145,10 @@ final class ZugferdXmlGenerator
                 )
                 ->setDocumentPositionLineSummation($lineItem['lineNetAmount'])
             ;
+
+            foreach ($lineItem['attributes'] ?? [] as $attribute) {
+                $builder->addDocumentPositionProductCharacteristic($attribute['name'], $attribute['value']);
+            }
 
             if ($lineItem['note'] !== null) {
                 $builder->setDocumentPositionNote($lineItem['note']);
