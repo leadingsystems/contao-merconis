@@ -125,6 +125,46 @@ final class EInvoicingProductImportHookTest extends TestCase
         self::assertSame([], EInvoicingLanguageFileLoaderStub::$calls);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function deleteRowProvider(): iterable
+    {
+        yield 'Produktzeile mit Löschkennzeichen' => ['product', 'x'];
+        yield 'Variantenzeile mit Löschkennzeichen' => ['variant', 'x'];
+        yield 'Variantenzeile mit Löschkennzeichen 1' => ['variant', '1'];
+    }
+
+    #[DataProvider('deleteRowProvider')]
+    public function testValidateRowSkipsDeleteRowsWithAnInvalidCode(string $type, string $deleteFlag): void
+    {
+        $row = $this->createRow($type, 'ZZZ');
+        $row['delete'] = $deleteFlag;
+
+        self::assertSame([], $this->createHook()->validateRow($row, 4));
+        self::assertSame([], EInvoicingLanguageFileLoaderStub::$calls);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function stillValidatedRowProvider(): iterable
+    {
+        yield 'Produktzeile mit ignore' => ['product', 'ignore', 'x'];
+        yield 'Variantenzeile mit ignore' => ['variant', 'ignore', 'x'];
+        yield 'Produktzeile mit leerem Löschkennzeichen' => ['product', 'delete', ''];
+        yield 'Variantenzeile mit Löschkennzeichen 0' => ['variant', 'delete', '0'];
+    }
+
+    #[DataProvider('stillValidatedRowProvider')]
+    public function testValidateRowStillRejectsAnInvalidCodeInIgnoreRowsAndRowsWithoutDeleteFlag(string $type, string $column, string $value): void
+    {
+        $row = $this->createRow($type, 'ZZZ');
+        $row[$column] = $value;
+
+        self::assertSame([self::TEMPLATE_DE], $this->createHook()->validateRow($row, 4));
+    }
+
     public function testValidateRowDoesNotAssignTheSharedLanguageAreaItself(): void
     {
         $GLOBALS['TL_LANG']['lsShopEinvoicing']['MSC']['ls_contao-merconis']['einvoicingImport']['invalidUnitCode'] = 'Theme-Vorlage %s';

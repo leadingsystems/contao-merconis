@@ -18,7 +18,10 @@ use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
  * - Dateivalidierung (`import_validateRow`): Ein nicht leerer Code, der nach
  *   der Normalisierung nicht in der Codeliste steht, ergibt die
  *   Meldungsvorlage aus der Sprachdatei; der Importer meldet sie mit den
- *   Zeilennummern und lehnt die Datei ab.
+ *   Zeilennummern und lehnt die Datei ab. Zeilen mit gesetzter Spalte
+ *   `delete` werden wie bei den Wertprüfungen des Importers nicht geprüft;
+ *   maßgeblich ist nur das eigene Feld der Zeile. Zeilen mit `ignore` werden
+ *   wie im Importer geprüft.
  * - Vor dem Schreiben (`import_beforeWritingProductData`,
  *   `import_beforeWritingVariantData`): dieselbe Prüfung mit Exception, als
  *   Absicherung für Core-Stände ohne den Validierungs-Hook.
@@ -64,6 +67,11 @@ final class EInvoicingProductImportHook
     }
 
     /**
+     * Löschzeilen liefern keine Meldung, weil der Importer dort nichts
+     * schreibt. Die Bedingung entspricht der Wertprüfung des Importers
+     * (Truthiness von `delete`); eine fehlende Spalte, `''` und `'0'` gelten
+     * als nicht gesetzt.
+     *
      * @param array<string, mixed> $row Datenzeile mit den Spaltennamen der Kopfzeile als Schlüssel
      *
      * @return list<string> Meldungsvorlagen mit genau einem `%s` für die Zeilennummern
@@ -71,6 +79,10 @@ final class EInvoicingProductImportHook
     public function validateRow(array $row, int $rowNumber): array
     {
         if (!in_array($row['type'] ?? null, self::SUPPORTED_ROW_TYPES, true)) {
+            return [];
+        }
+
+        if (!empty($row['delete'])) {
             return [];
         }
 
