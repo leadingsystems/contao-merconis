@@ -39,6 +39,9 @@ Bringt die Theme-Erweiterung das Script mit, ist diese Migration nicht nötig.
   "Einheiten (sprachabhängig)", Feld "Mengeneinheitencode (EN 16931)"). Hat eine
   Variante eine andere Einheit als ihr Produkt, erhält die Variante einen eigenen
   Code; sonst bleibt das Feld an der Variante auf "Erben vom Hauptprodukt".
+- Einige Codes tragen in der Auswahl dieselbe Bezeichnung, z. B. "EA - Stück",
+  "H87 - Stück" und "XPP - Stück". Sie bedeuten in der Praxis dasselbe und unterscheiden
+  sich nur in der Codeliste. Für Stückware den Code `H87` verwenden.
 - Enthält eine Bestellung eine Position, deren Variante und Produkt keinen Code haben,
   wird für diese Bestellung keine E-Rechnung erzeugt, auch nicht nachträglich: Die
   Bestellung behält den Stand beim Bestellabschluss, ein später gepflegter Code gilt
@@ -325,6 +328,9 @@ $GLOBALS['TL_LANG']['lsShopEinvoicing']['tl_ls_shop_payment_methods']['einvoicin
 - `files/merconisfiles/theme/languages/<Sprache>/einvoicing.php`: wirkt nur in der
   Ausgabe im Frontend (z. B. Produktseite, Warenkorb), nicht in den Auswahllisten im
   Backend.
+- An beiden Ablageorten gehören die Einträge in eine eigene Datei `einvoicing.php`. In
+  `default.php` oder einer anderen Sprachdatei werden sie von den mitgelieferten Texten
+  überschrieben und wirken nicht.
 
 ### Hinweise für Theme-Entwickler
 
