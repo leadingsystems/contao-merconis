@@ -303,7 +303,7 @@ Private Function csvExportVorabpruefungen(Optional ByVal nurSelektierte As Boole
     Next aktuelleZeile
 
     For aktuelleZeile = zentralwertZeileDatenbeginn To letzteVerwendeteZeile
-        If Not csvExportIstExportZeile(aktuelleZeile, nurSelektierte) Then
+        If Not csvExportIstExportZeile(aktuelleZeile, nurSelektierte, False) Then
             GoTo continueLoop
         End If
 
@@ -376,14 +376,14 @@ errHandler:
 End Function
 
 
-Private Function csvExportIstExportZeile(ByVal aktuelleZeile As Long, ByVal nurSelektierte As Boolean) As Boolean
+Private Function csvExportIstExportZeile(ByVal aktuelleZeile As Long, ByVal nurSelektierte As Boolean, Optional ByVal excludeImportLocked As Boolean = True) As Boolean
   Dim zeileIstMarkiert As Boolean
 
     If aktuelleZeile < zentralwertZeileDatenbeginn Then
         Exit Function
     End If
 
-    If csvExportWertIstAktiv(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteImportsperre).Value) Then
+    If excludeImportLocked And csvExportWertIstAktiv(Cells(aktuelleZeile, zentralwertProduktverwaltungSpalteImportsperre).Value) Then
         Exit Function
     End If
 
