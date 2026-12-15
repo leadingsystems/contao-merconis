@@ -245,6 +245,36 @@ final class ImportValidateRowHookContaoIntegrationTest extends TestCase
         self::assertSame([], $result['arrMessages']);
     }
 
+    public function testEInvoicingListenerDoesNotRejectAFileBecauseOfInvalidCodesInDeleteRows(): void
+    {
+        $GLOBALS['MERCONIS_HOOKS']['import_validateRow'] = [[EInvoicingProductImportHook::class, 'validateRow']];
+
+        $result = $this->analyze([
+            ImportCsvTestSupport::productRow('E2005-P1', ['delete' => 'x', 'einvoicingUnitCode' => 'ZZZ']),
+            ImportCsvTestSupport::variantRow('E2005-V1', 'E2005-P1', ['delete' => 'x', 'einvoicingUnitCode' => 'FOO']),
+            ImportCsvTestSupport::productRow('E2005-P2', ['einvoicingUnitCode' => 'KGM']),
+        ]);
+
+        self::assertFalse($result['hasError']);
+        self::assertSame([], $result['arrMessages']);
+        self::assertTrue($result['deletesRecords']);
+    }
+
+    public function testEInvoicingListenerStillChecksIgnoreRowsAndRowsWithoutOwnDeleteFlag(): void
+    {
+        $GLOBALS['MERCONIS_HOOKS']['import_validateRow'] = [[EInvoicingProductImportHook::class, 'validateRow']];
+
+        $result = $this->analyze([
+            ImportCsvTestSupport::productRow('E2005-P1', ['delete' => 'x', 'einvoicingUnitCode' => 'ZZZ']),
+            ImportCsvTestSupport::variantRow('E2005-V1', 'E2005-P1', ['einvoicingUnitCode' => 'FOO']),
+            ImportCsvTestSupport::productRow('E2005-P2', ['ignore' => 'x', 'einvoicingUnitCode' => 'ZZZ']),
+            ImportCsvTestSupport::variantRow('E2005-V2', 'E2005-P2', ['delete' => '0', 'einvoicingUnitCode' => 'Stück']),
+        ]);
+
+        self::assertTrue($result['hasError']);
+        self::assertSame([sprintf(self::TEMPLATE_DE, '2, 3, 4')], $result['arrMessages']);
+    }
+
     /**
      * Zeile 1 und 4: Steuerklasse unbekannt; Zeile 2: Artikelnummer fehlt.
      *

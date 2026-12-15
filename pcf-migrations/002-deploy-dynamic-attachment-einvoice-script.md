@@ -62,7 +62,9 @@ Bringt die Theme-Erweiterung das Script mit, ist diese Migration nicht nötig.
   - Steht in der Spalte ein Code, der nicht in der Codeliste steht, lehnt die Prüfung
     der Importdatei die ganze Datei ab; es wird nichts importiert. Der Import-Dialog
     zeigt dann den Status "Datei fehlerhaft"; die Meldung mit den betroffenen
-    Zeilennummern steht im System-Log (Kategorie "MERCONIS IMPORTER").
+    Zeilennummern steht im System-Log (Kategorie "MERCONIS IMPORTER"). Zeilen mit
+    gesetzter Spalte `delete` werden dabei nicht geprüft, weil der Code dort nicht
+    gespeichert wird.
 - Empfehlung: das Freitextfeld "Mengeneinheit" an Produkt und Variante leer lassen und
   die Einheit allein über den Code pflegen.
 - Installationen, in denen das Feld schon mit dem früheren Vorgabewert `H87` (Stück)
