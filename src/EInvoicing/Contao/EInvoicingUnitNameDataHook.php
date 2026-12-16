@@ -23,6 +23,10 @@ use Merconis\Core\ls_shop_languageHelper;
  * Sonst wird in jeder Sprache ohne eigenen Freitext die Bezeichnung des
  * eigenen Codes eingesetzt, sofern der Code in der Codeliste steht. Der
  * Listener vererbt nicht; eine Variante ohne eigenen Code bleibt unverändert.
+ * Fehlt der Eintrag der Fallback-Sprache im Datenarray (z. B. weil die
+ * Fallback-Sprache keine Sprache der Startseiten der Domain ist) oder ist er
+ * kein Array, gilt der Freitext der Fallback-Sprache als nicht gepflegt.
+ * Einträge, die kein Array sind, bleiben unverändert.
  *
  * Markierung: Wo eine Bezeichnung eingesetzt wurde, steht im Datenarray
  * derselben Sprache der Schlüssel `einvoicingUnitNameApplied` mit dem
@@ -63,10 +67,10 @@ final class EInvoicingUnitNameDataHook
     }
 
     /**
-     * @param array<string, array<string, mixed>>|null $data Datenarrays je Sprache; `null` für einen nicht vorhandenen Datensatz
+     * @param array<string, mixed>|null $data Datenarrays je Sprache; `null` für einen nicht vorhandenen Datensatz
      * @param string $type `product` oder `variant`
      *
-     * @return array<string, array<string, mixed>>|null
+     * @return array<string, mixed>|null
      */
     public function manipulateProductOrVariantData(?array $data, string $type): ?array
     {
@@ -76,13 +80,14 @@ final class EInvoicingUnitNameDataHook
 
         $freeTextField = self::FREE_TEXT_FIELDS[$type];
         $fallbackLanguage = (string) $this->framework->getAdapter(ls_shop_languageHelper::class)->getFallbackLanguage();
+        $fallbackLanguageData = $data[$fallbackLanguage] ?? null;
 
-        if ($this->hasFreeText($data[$fallbackLanguage], $freeTextField)) {
+        if (is_array($fallbackLanguageData) && $this->hasFreeText($fallbackLanguageData, $freeTextField)) {
             return $data;
         }
 
         foreach ($data as $language => $languageData) {
-            if ($this->hasFreeText($languageData, $freeTextField)) {
+            if (!is_array($languageData) || $this->hasFreeText($languageData, $freeTextField)) {
                 continue;
             }
 

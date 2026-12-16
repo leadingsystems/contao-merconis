@@ -244,6 +244,121 @@ final class EInvoicingUnitNameDataHookTest extends TestCase
         self::assertSame('KGM', $data['en'][self::MARKER]);
     }
 
+    /**
+     * @return iterable<string, array{string, bool, mixed}>
+     */
+    public static function fallbackLanguageEntryWithoutRecordProvider(): iterable
+    {
+        foreach (['product' => 'Produkt', 'variant' => 'Variante'] as $type => $label) {
+            yield $label . ' ohne Eintrag der Fallback-Sprache' => [$type, false, null];
+            yield $label . ' mit Eintrag null' => [$type, true, null];
+            yield $label . ' mit Eintrag als Zeichenkette' => [$type, true, 'Rolle'];
+            yield $label . ' mit Eintrag als leere Zeichenkette' => [$type, true, ''];
+            yield $label . ' mit Eintrag als Zahl' => [$type, true, 1];
+        }
+    }
+
+    /**
+     * Fehlt der Eintrag der Fallback-Sprache oder ist er kein Array, gilt der
+     * Freitext der Fallback-Sprache als nicht gepflegt (Impl 0054): Sprachen
+     * ohne Freitext erhalten die Bezeichnung des Codes und die Markierung,
+     * eine Sprache mit Freitext bleibt unverändert, der Eintrag der
+     * Fallback-Sprache ebenso. Kein `TypeError`, keine Warnung.
+     */
+    #[DataProvider('fallbackLanguageEntryWithoutRecordProvider')]
+    public function testFallbackLanguageEntryWithoutRecordCountsAsFreeTextNotMaintained(
+        string $type,
+        bool $hasFallbackLanguageEntry,
+        mixed $fallbackLanguageEntry,
+    ): void {
+        EInvoicingFallbackLanguageStub::$fallbackLanguage = 'fr';
+        $field = $type === 'product' ? self::PRODUCT_FIELD : self::VARIANT_FIELD;
+        $inputData = $this->createData($field, ['de' => 'Rolle', 'en' => '', 'it' => ''], 'KGM');
+
+        if ($hasFallbackLanguageEntry) {
+            $inputData['fr'] = $fallbackLanguageEntry;
+        }
+
+        $data = $this->invokeHookTreatingWarningsAsErrors($inputData, $type);
+
+        self::assertSame('Rolle', $data['de'][$field]);
+        self::assertArrayNotHasKey(self::MARKER, $data['de']);
+        self::assertSame('kilogram', $data['en'][$field]);
+        self::assertSame('KGM', $data['en'][self::MARKER]);
+        self::assertSame('kilogram', $data['it'][$field], 'Sprache ohne eigene Datei');
+        self::assertSame('KGM', $data['it'][self::MARKER]);
+        self::assertSame(array_keys($inputData), array_keys($data));
+
+        if ($hasFallbackLanguageEntry) {
+            self::assertSame($fallbackLanguageEntry, $data['fr']);
+        }
+    }
+
+    /**
+     * Seed-Szenario zu Impl 0054: Freitext nur in `de`, `en` leer, kein
+     * Datensatz der Fallback-Sprache: `de` behält den Freitext, `en` erhält
+     * die Bezeichnung des Codes. Mit Fallback-Sprache `de` gilt weiter der
+     * Freitext in allen Sprachen (Spec 03, Abschnitt 1.8.1).
+     */
+    public function testSeedScenarioWithFreeTextOnlyInGermanAndNoRecordOfTheFallbackLanguage(): void
+    {
+        foreach (['product' => self::PRODUCT_FIELD, 'variant' => self::VARIANT_FIELD] as $type => $field) {
+            $inputData = $this->createData($field, ['de' => 'Rolle', 'en' => ''], 'H87');
+
+            EInvoicingFallbackLanguageStub::$fallbackLanguage = 'fr';
+            $data = $this->invokeHookTreatingWarningsAsErrors($inputData, $type);
+
+            self::assertSame('Rolle', $data['de'][$field], $type);
+            self::assertArrayNotHasKey(self::MARKER, $data['de'], $type);
+            self::assertSame('piece', $data['en'][$field], $type);
+            self::assertSame('H87', $data['en'][self::MARKER], $type);
+
+            EInvoicingFallbackLanguageStub::$fallbackLanguage = 'de';
+            self::assertSame($inputData, $this->invokeHookTreatingWarningsAsErrors($inputData, $type), $type);
+        }
+    }
+
+    /**
+     * Konfiguration aus KR-003 (Acceptance 001 von Run 012): Merconis liefert
+     * `en` als Fallback-Sprache, die einzige Sprache der Startseiten ist `de`.
+     */
+    public function testDefaultFallbackLanguageOutsideTheLanguagesOfTheShop(): void
+    {
+        EInvoicingFallbackLanguageStub::$fallbackLanguage = 'en';
+
+        foreach (['product' => self::PRODUCT_FIELD, 'variant' => self::VARIANT_FIELD] as $type => $field) {
+            $withFreeText = $this->createData($field, ['de' => 'Rolle'], 'H87');
+            $withCodeOnly = $this->invokeHookTreatingWarningsAsErrors($this->createData($field, ['de' => ''], 'H87'), $type);
+
+            self::assertSame($withFreeText, $this->invokeHookTreatingWarningsAsErrors($withFreeText, $type), $type);
+            self::assertSame(['de'], array_keys($withCodeOnly), $type);
+            self::assertSame('Stück', $withCodeOnly['de'][$field], $type);
+            self::assertSame('H87', $withCodeOnly['de'][self::MARKER], $type);
+        }
+    }
+
+    /**
+     * Weitere Einträge, die kein Array sind, bleiben unverändert und lösen
+     * weder einen `TypeError` noch eine Warnung aus.
+     */
+    public function testOtherEntriesWithoutRecordAreLeftUnchanged(): void
+    {
+        foreach (['product' => self::PRODUCT_FIELD, 'variant' => self::VARIANT_FIELD] as $type => $field) {
+            $withoutFallbackFreeText = $this->createData($field, ['de' => '', 'en' => ''], 'KGM') + ['fr' => null, 'it' => 'Rolle'];
+            $withFallbackFreeText = $this->createData($field, ['de' => 'Rolle', 'en' => ''], 'KGM') + ['fr' => null, 'it' => 'Rolle'];
+
+            $data = $this->invokeHookTreatingWarningsAsErrors($withoutFallbackFreeText, $type);
+
+            self::assertSame('Kilogramm', $data['de'][$field], $type);
+            self::assertSame('KGM', $data['de'][self::MARKER], $type);
+            self::assertSame('kilogram', $data['en'][$field], $type);
+            self::assertSame('KGM', $data['en'][self::MARKER], $type);
+            self::assertNull($data['fr'], $type);
+            self::assertSame('Rolle', $data['it'], $type);
+            self::assertSame($withFallbackFreeText, $this->invokeHookTreatingWarningsAsErrors($withFallbackFreeText, $type), $type);
+        }
+    }
+
     public function testMissingRecordAndUnknownTypeAreReturnedUnchanged(): void
     {
         $hook = $this->createHook();
@@ -292,6 +407,33 @@ final class EInvoicingUnitNameDataHookTest extends TestCase
         self::assertGreaterThan($blockStart, $registrationPosition);
         self::assertLessThan($blockEnd, $registrationPosition);
         self::assertSame(1, substr_count($configContents, "['manipulateProductOrVariantData'][]"), 'Nur dieser Listener ist im Bundle registriert.');
+    }
+
+    /**
+     * Ruft den Listener mit einem Error-Handler auf, der jede Warnung und
+     * jeden Hinweis in eine Exception wandelt.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<string, mixed>
+     */
+    private function invokeHookTreatingWarningsAsErrors(array $data, string $type): array
+    {
+        $hook = $this->createHook();
+
+        set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
+            throw new \ErrorException($message, 0, $severity, $file, $line);
+        });
+
+        try {
+            $manipulatedData = $hook->manipulateProductOrVariantData($data, $type);
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertIsArray($manipulatedData);
+
+        return $manipulatedData;
     }
 
     private function createHook(): EInvoicingUnitNameDataHook

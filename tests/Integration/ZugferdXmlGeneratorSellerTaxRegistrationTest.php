@@ -63,7 +63,7 @@ final class ZugferdXmlGeneratorSellerTaxRegistrationTest extends TestCase
             'S1-EINV-001', 'S1-EINV-002', 'S1-EINV-003', 'S2-EINV-006', 'S2-EINV-010',
             'S3-EINV-001', 'S3-EINV-002', 'S4-EINV-001', 'S4-EINV-002', 'S4-EINV-003',
             'S4-EINV-004', 'S4-EINV-006', 'S6-EINV-001', 'S6-EINV-002', 'S6-EINV-003',
-            'S6-EINV-004',
+            'S6-EINV-004', 'S3-EINV-003', 'S3-EINV-004', 'S3-EINV-005', 'S4-EINV-007',
         ] as $fixtureId) {
             yield $fixtureId => [$fixtureId];
         }

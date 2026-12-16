@@ -18,13 +18,15 @@ use PHPUnit\Framework\TestCase;
 final class SemanticInvoiceBuilderTest extends TestCase
 {
     /**
+     * Rechnungsnummer ist die Bestellnummer aus Ebene 2; im Provider stehen
+     * keine Rechnungsnummern je Fixture (Impl 0038).
+     *
      * @dataProvider fixtureProvider
      *
      * @param list<float> $expectedTaxRates
      */
     public function testBuildsSemanticInvoiceFromStageFixture(
         string $fixtureId,
-        string $invoiceNumber,
         int $expectedLineItemCount,
         int $expectedTaxSummaryCount,
         float $expectedLineTotalAmount,
@@ -37,9 +39,11 @@ final class SemanticInvoiceBuilderTest extends TestCase
         string $expectedShipToCountry,
         string $expectedPaymentTermsDays,
         string $expectedPaymentTermsNote,
+        string $expectedBuyerName = 'LS-Vorname LS-Nachname',
     ): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        $invoiceNumber = (string) $orderData['orderNr'];
 
         self::assertSame('Merconis GmbH', $shopSettings['ls_shop_einvoicingSellerName'] ?? null);
         self::assertSame($expectedPaymentMeansCode, $paymentMethod[EInvoicingSnapshotFields::PAYMENT_METHOD_MEANS_CODE_FIELD] ?? null);
@@ -70,7 +74,7 @@ final class SemanticInvoiceBuilderTest extends TestCase
         self::assertSame($invoiceNumber, $invoice->invoiceNumber);
         self::assertSame('EUR', $invoice->currencyCode);
         self::assertSame('Merconis GmbH', $invoice->seller['name']);
-        self::assertSame('LS-Vorname LS-Nachname', $invoice->buyer['name']);
+        self::assertSame($expectedBuyerName, $invoice->buyer['name']);
         self::assertSame($expectedBuyerCountry, $invoice->buyer['countryCode']);
         self::assertSame($expectedShipToCountry, $invoice->shipTo['countryCode']);
         self::assertSame($expectedPaymentMeansCode, $invoice->payment['meansCode']);
@@ -996,21 +1000,25 @@ final class SemanticInvoiceBuilderTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, int, int, float, float, float, list<float>, string, string, string, string, string, string}>
+     * @return iterable<string, array{0: string, 1: int, 2: int, 3: float, 4: float, 5: float, 6: list<float>, 7: string, 8: string, 9: string, 10: string, 11: string, 12: string, 13?: string}>
      */
     public static function fixtureProvider(): iterable
     {
-        yield 'fixture-001' => ['S1-EINV-001', 'RE-2026-0001', 1, 1, 10.0, 1.9, 11.9, [19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-002' => ['S1-EINV-002', 'RE-2026-0002', 3, 1, 111.0, 21.09, 132.09, [19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-003' => ['S1-EINV-003', 'RE-2026-0003', 2, 2, 20.0, 2.6, 22.6, [7.0, 19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-004' => ['S2-EINV-010', 'RE-2026-0210', 2, 2, 20.0, 3.01, 28.91, [7.0, 19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-005' => ['S3-EINV-001', '2026102677', 1, 1, 10.0, 1.9, 11.9, [19.0], '59', 'S', 'DE', 'DE', '0', 'Einzug per SEPA-Lastschrift.'];
-        yield 'fixture-006' => ['S3-EINV-002', '2026102678', 1, 1, 10.0, 1.9, 11.9, [19.0], '68', 'S', 'DE', 'DE', '0', ''];
-        yield 'fixture-007' => ['S4-EINV-001', 'RE-2026-0401', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'K', 'FR', 'FR', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-008' => ['S4-EINV-002', 'RE-2026-0402', 1, 1, 10.0, 1.9, 11.9, [19.0], '58', 'S', 'FR', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-009' => ['S4-EINV-003', 'RE-2026-0403', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'G', 'CH', 'CH', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-010' => ['S4-EINV-004', 'RE-2026-0404', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'Z', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
-        yield 'fixture-011' => ['S4-EINV-006', 'RE-2026-0406', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'G', 'FR', 'CH', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-001' => ['S1-EINV-001', 1, 1, 10.0, 1.9, 11.9, [19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-002' => ['S1-EINV-002', 3, 1, 111.0, 21.09, 132.09, [19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-003' => ['S1-EINV-003', 2, 2, 20.0, 2.6, 22.6, [7.0, 19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-004' => ['S2-EINV-010', 2, 2, 20.0, 3.01, 28.91, [7.0, 19.0], '58', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-005' => ['S3-EINV-001', 1, 1, 10.0, 1.9, 11.9, [19.0], '59', 'S', 'DE', 'DE', '0', 'Einzug per SEPA-Lastschrift.'];
+        yield 'fixture-006' => ['S3-EINV-002', 1, 1, 10.0, 1.9, 11.9, [19.0], '68', 'S', 'DE', 'DE', '0', ''];
+        yield 'fixture-007' => ['S4-EINV-001', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'K', 'FR', 'FR', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-008' => ['S4-EINV-002', 1, 1, 10.0, 1.9, 11.9, [19.0], '58', 'S', 'FR', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-009' => ['S4-EINV-003', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'G', 'CH', 'CH', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-010' => ['S4-EINV-004', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'Z', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-011' => ['S4-EINV-006', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'G', 'FR', 'CH', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-012' => ['S3-EINV-003', 1, 1, 10.0, 1.9, 11.9, [19.0], '30', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-013' => ['S3-EINV-004', 1, 1, 10.0, 1.9, 11.9, [19.0], '42', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-014' => ['S3-EINV-005', 1, 1, 10.0, 1.9, 11.9, [19.0], '57', 'S', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.'];
+        yield 'fixture-015' => ['S4-EINV-007', 1, 1, 10.0, 0.0, 10.0, [0.0], '58', 'AE', 'DE', 'DE', '14', 'Zahlbar innerhalb von 14 Tagen netto.', 'LS-Firma GmbH'];
     }
 
     /**

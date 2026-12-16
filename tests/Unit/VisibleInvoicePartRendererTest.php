@@ -159,6 +159,26 @@ final class VisibleInvoicePartRendererTest extends TestCase
         $this->assertTextOrder(['Gesamtbetrag 10,00 EUR', 'zzgl. MwSt. (0,00 %) 0,00 EUR', 'Rechnungsbetrag 10,00 EUR'], $text);
     }
 
+    /**
+     * Fall #24 (Spec 27, Abschnitte 3.9 und 12.75): Bei Reverse Charge (AE)
+     * erscheint die Steuerzeile mit 0,00, aber weder der Befreiungstext der
+     * Standard-Rechnung noch der Befreiungsgrund (BT-120) des XML.
+     */
+    public function testReverseChargeShowsZeroTaxLineButNoExemptionText(): void
+    {
+        [$orderData, $invoice] = $this->buildFixtureInvoice('S4-EINV-007');
+        $text = $this->visibleText($this->createRenderer()->render($orderData, $invoice, 'de'));
+
+        self::assertSame([['AE', 0.0]], array_map(
+            static fn (array $taxSummary): array => [$taxSummary['taxCategoryCode'], $taxSummary['taxAmount']],
+            $invoice->taxSummaries
+        ));
+        self::assertNotSame('', trim((string) $invoice->taxSummaries[0]['exemptionReason']));
+        $this->assertTextOrder(['LS-Firma GmbH', 'LS-Vorname LS-Nachname', 'Gesamtbetrag 10,00 EUR', 'zzgl. MwSt. (0,00 %) 0,00 EUR', 'Rechnungsbetrag 10,00 EUR'], $text);
+        self::assertStringNotContainsString('Steuerfrei', $text);
+        self::assertStringNotContainsString((string) $invoice->taxSummaries[0]['exemptionReason'], $text);
+    }
+
     public function testTaxLinesAppearPerCategoryAndRate(): void
     {
         [$orderData, $invoice] = $this->buildFixtureInvoice('S1-EINV-003');
@@ -319,7 +339,10 @@ final class VisibleInvoicePartRendererTest extends TestCase
         $text = $this->visibleText($this->createRenderer()->render($orderData, $invoice, 'de'));
 
         self::assertSame('LS-Strasse 123', $invoice->buyer['street']);
-        $this->assertTextOrder(['LS-Firma GmbH', 'LS-Vorname LS-Nachname', 'LS-Strasse 123', '12345 LS-Stadt', 'RECHNUNG'], $text);
+        self::assertSame('LS-Adresszusatz', $invoice->buyer['addressLine2']);
+        $this->assertTextOrder(['LS-Firma GmbH', 'LS-Vorname LS-Nachname', 'LS-Strasse 123', 'LS-Adresszusatz', '12345 LS-Stadt', 'RECHNUNG'], $text);
+        self::assertStringNotContainsString('LS-Lagerstrasse 7', $text);
+        self::assertStringNotContainsString('LS-Adresszusatz-Versand', $text);
         $this->assertTextOrder(['Kunden-Nr. 4', 'Best-Nr. ' . $orderData['orderNr']], $text);
     }
 
@@ -745,6 +768,7 @@ final class VisibleInvoicePartRendererTest extends TestCase
                 $invoice->buyer['name'],
                 $invoice->buyer['contactName'],
                 $invoice->buyer['street'],
+                $invoice->buyer['addressLine2'],
                 $invoice->buyer['postalCode'] . ' ' . $invoice->buyer['city'],
             ]));
 

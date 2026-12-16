@@ -184,6 +184,43 @@ final class EInvoicingUnitNameProductContaoIntegrationTest extends TestCase
         self::assertFalse(isset($product->currentLanguageData[EInvoicingUnitNameDataHook::APPLIED_MARKER_KEY]));
     }
 
+    /**
+     * Fehlender Datensatz der Fallback-Sprache (Impl 0054; KR-003 aus
+     * Acceptance 001 von Run 012): Ohne Startseite mit Sprachen-Fallback
+     * liefert Merconis `en` als Fallback-Sprache; ist `de` die einzige Sprache
+     * der Startseiten, fehlt der Eintrag `en` in den Datenarrays. Das Laden von
+     * Produkt und Variante bricht nicht ab, und in der Sprache `de` geben die
+     * Getter die Bezeichnung des Codes aus. Der Sprach-Cache von
+     * `ls_shop_languageHelper` gilt nur für diesen Test (`setUp()` leert
+     * `$GLOBALS['merconis_globals']`, `tearDown()` stellt ihn wieder her).
+     */
+    public function testLoadingWithoutRecordOfTheFallbackLanguageKeepsTheProductOutput(): void
+    {
+        $GLOBALS['merconis_globals']['arr_cache']['arr_languages'] = [
+            'arr_allLanguages' => ['de' => 'de'],
+            'str_fallbackLanguage' => 'en',
+        ];
+        $GLOBALS['objPage'] = (object) ['language' => 'de', 'domain' => ''];
+        EInvoicingUnitNameScenarioStub::$product = ['code' => 'KGM'];
+        EInvoicingUnitNameScenarioStub::$variant = ['code' => 'MTR'];
+
+        $productWithoutVariant = $this->loadProduct(false);
+        $productWithoutVariant->ls_setMainLanguageMode(false);
+
+        self::assertSame('Kilogramm', (string) $productWithoutVariant->_quantityUnit, 'Produkt');
+        self::assertTrue($productWithoutVariant->_hasQuantityUnit, 'Produkt');
+        self::assertSame('KGM', $productWithoutVariant->currentLanguageData[EInvoicingUnitNameDataHook::APPLIED_MARKER_KEY]);
+
+        $GLOBALS['merconis_globals']['getMultiLanguage'] = [];
+        $productWithVariant = $this->loadProduct(true);
+        $productWithVariant->ls_setMainLanguageMode(false);
+        $variant = $productWithVariant->_selectedVariant;
+
+        self::assertSame('Meter', (string) $variant->_quantityUnit, 'Variante');
+        self::assertSame('Meter', (string) $productWithVariant->_quantityUnit, 'Produkt mit gewählter Variante');
+        self::assertSame('MTR', $variant->currentLanguageData[EInvoicingUnitNameDataHook::APPLIED_MARKER_KEY]);
+    }
+
     private function loadProduct(bool $selectVariant): ls_shop_product
     {
         $product = ls_shop_generalHelper::getObjProduct(self::PRODUCT_ID . '-0', 'stage-004-test', true);

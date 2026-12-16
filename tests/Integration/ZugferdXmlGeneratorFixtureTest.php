@@ -21,6 +21,14 @@ use PHPUnit\Framework\TestCase;
 final class ZugferdXmlGeneratorFixtureTest extends TestCase
 {
     /**
+     * Zuschläge auf Dokumentebene in der Reihenfolge von `SemanticInvoiceBuilder`.
+     */
+    private const CHARGE_REASONS_BY_ORDER_PREFIX = [
+        'paymentMethod' => 'Zahlungsgebühr',
+        'shippingMethod' => 'Versandkosten',
+    ];
+
+    /**
      * Das Referenz-XML entsteht über `merconis:einvoice:export <_meta.orderNr>
      * --evaluation` (Impl 0038): Rechnungsnummer (BT-1) ist die Bestellnummer
      * aus Ebene 2, das Rechnungsdatum (BT-2) stammt aus dem Referenz-XML.
@@ -187,7 +195,9 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
      * Preisarten-Fixtures: Der Modus folgt der Preisart der Bestellung und dem
      * Befreiungsstatus, nicht dem Preiseingabetyp (Spec 27, Abschnitte 9 und
      * 12.92 bis 12.94; Impl 0027). Im Bruttomodus ist BT-146 = BT-131 / Menge
-     * (Abschnitt 9.2).
+     * (Abschnitt 9.2). Geprüft werden alle Positionen, alle Einträge von
+     * `*_amountTaxedWith` und alle Zuschläge (BG-21), nicht nur der erste
+     * (Impl 0053).
      *
      * @dataProvider priceTypeFixtureProvider
      */
@@ -241,16 +251,82 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
             self::assertSame($expectedCategoryCode, $xpath->evaluate('string(.//ram:ApplicableTradeTax/ram:CategoryCode)', $lineItemNode));
         }
 
-        $shippingTaxRate = (float) (array_values($orderData['shippingMethod_amountTaxedWith'])[0]['taxRate'] ?? 0);
-        $shippingDivisor = $expectGrossMode ? 1 + $shippingTaxRate / 100 : 1;
+        foreach (array_keys(self::CHARGE_REASONS_BY_ORDER_PREFIX) as $chargePrefix) {
+            self::assertSame(
+                $this->toCents((string) $orderData[$chargePrefix . '_amount']),
+                $this->sumTaxedWithEntriesInCents($orderData[$chargePrefix . '_amountTaxedWith']),
+                $chargePrefix . '_amountTaxedWith must cover ' . $chargePrefix . '_amount completely.'
+            );
+        }
+
+        $expectedDocumentCharges = $this->expectedDocumentCharges($orderData, $expectGrossMode, $expectedCategoryCode);
 
         self::assertSame(
-            number_format(round(((float) $orderData['shippingMethod_amount']) / $shippingDivisor, 2), 2, '.', ''),
-            $xpath->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:ActualAmount)')
+            (float) count($expectedDocumentCharges),
+            $xpath->evaluate('count(//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge)')
         );
-        self::assertSame(
-            $expectedCategoryCode,
-            $xpath->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:CategoryTradeTax/ram:CategoryCode)')
+        self::assertSame($expectedDocumentCharges, $this->documentChargesOfXml($xpath));
+    }
+
+    /**
+     * Gegenprobe zu `testReferenceXmlFollowsPriceTypeOfOrder` (KR-010 (b) aus
+     * Acceptance 001 von Run 009): Der Abgleich der Zuschläge erkennt eine
+     * Abweichung außerhalb des ersten Eintrags von `*_amountTaxedWith` und
+     * außerhalb des ersten Zuschlags (BG-21).
+     */
+    public function testDocumentChargeComparisonDetectsDeviationBeyondFirstEntry(): void
+    {
+        [$orderData] = EInvoicingFixtureLoader::loadFixtureInput('S6-EINV-001');
+
+        $document = new DOMDocument();
+        $document->loadXML(EInvoicingFixtureLoader::loadReferenceXml('S6-EINV-001'));
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+
+        $chargeNodes = $xpath->query('//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge');
+
+        self::assertCount(1, $chargeNodes);
+
+        // Zahlungsgebühr ergänzen: Bestellung und XML führen danach zwei Zuschläge.
+        $orderData['paymentMethod_amount'] = '2.0000';
+        $orderData['paymentMethod_amountTaxedWith'] = ['2' => ['taxRate' => '19', 'amountTaxedHerewith' => 2]];
+
+        $shippingChargeNode = $chargeNodes->item(0);
+        $paymentChargeNode = $shippingChargeNode->cloneNode(true);
+        $xpath->query('ram:ActualAmount', $paymentChargeNode)->item(0)->nodeValue = '2.00';
+        $xpath->query('ram:Reason', $paymentChargeNode)->item(0)->nodeValue = 'Zahlungsgebühr';
+        $xpath->query('ram:CategoryTradeTax/ram:RateApplicablePercent', $paymentChargeNode)->item(0)->nodeValue = '19.00';
+        $shippingChargeNode->parentNode->insertBefore($paymentChargeNode, $shippingChargeNode);
+
+        $expectedDocumentCharges = $this->expectedDocumentCharges($orderData, false, 'S');
+
+        self::assertCount(2, $expectedDocumentCharges);
+        self::assertSame($expectedDocumentCharges, $this->documentChargesOfXml($xpath));
+
+        // Zweiter Zuschlag im XML abweichend, erster unverändert.
+        $xpath->query('ram:ActualAmount', $shippingChargeNode)->item(0)->nodeValue = '5.52';
+        $actualDocumentCharges = $this->documentChargesOfXml($xpath);
+
+        self::assertSame($expectedDocumentCharges[0], $actualDocumentCharges[0]);
+        self::assertNotSame($expectedDocumentCharges[1], $actualDocumentCharges[1]);
+        self::assertNotSame($expectedDocumentCharges, $actualDocumentCharges);
+
+        // Zweiter Eintrag von `shippingMethod_amountTaxedWith`, den das XML nicht führt.
+        $xpath->query('ram:ActualAmount', $shippingChargeNode)->item(0)->nodeValue = '5.51';
+        $orderData['shippingMethod_amountTaxedWith'] = [
+            '3' => ['taxRate' => '7', 'amountTaxedHerewith' => 5.51],
+            '2' => ['taxRate' => '19', 'amountTaxedHerewith' => 1],
+        ];
+        $expectedDocumentCharges = $this->expectedDocumentCharges($orderData, false, 'S');
+        $actualDocumentCharges = $this->documentChargesOfXml($xpath);
+
+        self::assertCount(3, $expectedDocumentCharges);
+        self::assertSame(array_slice($expectedDocumentCharges, 0, 2), $actualDocumentCharges);
+        self::assertNotSame($expectedDocumentCharges, $actualDocumentCharges);
+        self::assertNotSame(
+            $this->toCents((string) $orderData['shippingMethod_amount']),
+            $this->sumTaxedWithEntriesInCents($orderData['shippingMethod_amountTaxedWith'])
         );
     }
 
@@ -303,6 +379,8 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
     /**
      * Fall #22: Das abweichende Checkout-Formular ergibt die Käuferdaten nur über
      * das Mapping des Fixtures (Spec 27, Abschnitte 6.10 und 12.95; Impl 0028).
+     * Die Lieferadresse (BG-13) stammt aus den Feldern der abweichenden
+     * Lieferadresse, BT-76 aus deren Adresszusatz (Abschnitt 6.7).
      */
     public function testDeviantCheckoutFormFixtureMapsBuyerData(): void
     {
@@ -311,8 +389,11 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
 
         self::assertArrayNotHasKey('street', $personalData);
         self::assertSame(['LS-Strasse', '123', 'KOM-2026-0815'], [$personalData['strasse'], $personalData['hausnummer'], $personalData['kommission']]);
+        self::assertSame(['LS-Adresszusatz', 'LS-Adresszusatz-Versand'], [$personalData['adresszusatz'], $personalData['adresszusatz_alternative']]);
         self::assertSame(['strasse', 'hausnummer'], $fieldMapping->formFields('street'));
         self::assertSame(['kommission'], $fieldMapping->formFields('buyerReference'));
+        self::assertSame(['adresszusatz'], $fieldMapping->formFields('addressLine2'));
+        self::assertSame(['adresszusatz_alternative'], $fieldMapping->formFields('addressLine2_alternative'));
 
         $invoice = (new SemanticInvoiceBuilder())->build(
             $orderData,
@@ -332,13 +413,33 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
         $agreementPath = '//ram:ApplicableHeaderTradeAgreement/';
         $buyerPath = $agreementPath . 'ram:BuyerTradeParty/';
+        $shipToPath = '//ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/';
 
         self::assertSame('LS-Strasse 123', $xpath->evaluate('string(' . $buyerPath . 'ram:PostalTradeAddress/ram:LineOne)'));
+        self::assertSame('LS-Adresszusatz', $xpath->evaluate('string(' . $buyerPath . 'ram:PostalTradeAddress/ram:LineTwo)'));
         self::assertSame('KOM-2026-0815', $xpath->evaluate('string(' . $agreementPath . 'ram:BuyerReference)'));
         self::assertSame('LS-Firma GmbH', $xpath->evaluate('string(' . $buyerPath . 'ram:Name)'));
         self::assertSame('LS-Vorname LS-Nachname', $xpath->evaluate('string(' . $buyerPath . 'ram:DefinedTradeContact/ram:PersonName)'));
         self::assertSame('+49 711 123456', $xpath->evaluate('string(' . $buyerPath . 'ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber)'));
         self::assertSame('4', $xpath->evaluate('string(' . $buyerPath . 'ram:ID)'));
+        self::assertSame(
+            [
+                'LS-Vorname-Versand LS-Nachname-Versand',
+                'LS-Lagerstrasse 7',
+                'LS-Adresszusatz-Versand',
+                'LS-Lagerstadt',
+                '54321',
+                'DE',
+            ],
+            [
+                $xpath->evaluate('string(' . $shipToPath . 'ram:Name)'),
+                $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:LineOne)'),
+                $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:LineTwo)'),
+                $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:CityName)'),
+                $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:PostcodeCode)'),
+                $xpath->evaluate('string(' . $shipToPath . 'ram:PostalTradeAddress/ram:CountryID)'),
+            ]
+        );
 
         try {
             (new SemanticInvoiceBuilder())->build(
@@ -581,6 +682,80 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         return $taxInCentsByGroup;
     }
 
+    /**
+     * Zuschläge (BG-21), die die Bestellung erwarten lässt: je Eintrag von
+     * `paymentMethod_amountTaxedWith` und `shippingMethod_amountTaxedWith` mit
+     * Betrag > 0 ein Zuschlag. Im Bruttomodus ist der Betrag netto (Spec 27,
+     * Abschnitt 9.2).
+     *
+     * @param array<string, mixed> $orderData
+     *
+     * @return list<array{reason: string, chargeIndicator: string, amount: string, categoryCode: string, rate: string}>
+     */
+    private function expectedDocumentCharges(array $orderData, bool $expectGrossMode, string $expectedCategoryCode): array
+    {
+        $expectedDocumentCharges = [];
+
+        foreach (self::CHARGE_REASONS_BY_ORDER_PREFIX as $chargePrefix => $chargeReason) {
+            foreach ($orderData[$chargePrefix . '_amountTaxedWith'] as $taxedWith) {
+                $taxedAmount = (float) $taxedWith['amountTaxedHerewith'];
+
+                if ($this->toCents((string) $taxedAmount) <= 0) {
+                    continue;
+                }
+
+                $taxRate = (float) $taxedWith['taxRate'];
+                $divisor = $expectGrossMode ? 1 + $taxRate / 100 : 1;
+
+                $expectedDocumentCharges[] = [
+                    'reason' => $chargeReason,
+                    'chargeIndicator' => 'true',
+                    'amount' => number_format(round($taxedAmount / $divisor, 2), 2, '.', ''),
+                    'categoryCode' => $expectedCategoryCode,
+                    'rate' => number_format($taxRate, 2, '.', ''),
+                ];
+            }
+        }
+
+        return $expectedDocumentCharges;
+    }
+
+    /**
+     * Alle Zuschläge auf Dokumentebene (BG-21) in der Reihenfolge des XML.
+     *
+     * @return list<array{reason: string, chargeIndicator: string, amount: string, categoryCode: string, rate: string}>
+     */
+    private function documentChargesOfXml(DOMXPath $xpath): array
+    {
+        $documentCharges = [];
+
+        foreach ($xpath->query('//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge') ?: [] as $chargeNode) {
+            $documentCharges[] = [
+                'reason' => $xpath->evaluate('string(ram:Reason)', $chargeNode),
+                'chargeIndicator' => trim($xpath->evaluate('string(ram:ChargeIndicator/*)', $chargeNode)),
+                'amount' => $xpath->evaluate('string(ram:ActualAmount)', $chargeNode),
+                'categoryCode' => $xpath->evaluate('string(ram:CategoryTradeTax/ram:CategoryCode)', $chargeNode),
+                'rate' => $xpath->evaluate('string(ram:CategoryTradeTax/ram:RateApplicablePercent)', $chargeNode),
+            ];
+        }
+
+        return $documentCharges;
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $taxedWithEntries
+     */
+    private function sumTaxedWithEntriesInCents(array $taxedWithEntries): int
+    {
+        $sumInCents = 0;
+
+        foreach ($taxedWithEntries as $taxedWith) {
+            $sumInCents += $this->toCents((string) $taxedWith['amountTaxedHerewith']);
+        }
+
+        return $sumInCents;
+    }
+
     private function toCents(string $amount): int
     {
         return (int) round((float) $amount * 100);
@@ -645,6 +820,10 @@ final class ZugferdXmlGeneratorFixtureTest extends TestCase
         yield 'fixture-014' => ['S6-EINV-002', '45.83', 3, ['19.00', '7.00'], '58'];
         yield 'fixture-015' => ['S6-EINV-003', '18.01', 2, ['0.00'], '58'];
         yield 'fixture-016' => ['S6-EINV-004', '11.90', 1, ['19.00'], '58', 'LS-Firma GmbH'];
+        yield 'fixture-017' => ['S3-EINV-003', '11.90', 1, ['19.00'], '30'];
+        yield 'fixture-018' => ['S3-EINV-004', '11.90', 1, ['19.00'], '42'];
+        yield 'fixture-019' => ['S3-EINV-005', '11.90', 1, ['19.00'], '57'];
+        yield 'fixture-020' => ['S4-EINV-007', '10.00', 1, ['0.00'], '58', 'LS-Firma GmbH'];
     }
 
     /**

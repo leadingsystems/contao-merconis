@@ -25,12 +25,16 @@ const fixtures = [
   { id: 'S2-EINV-010' },
   { id: 'S3-EINV-001' },
   { id: 'S3-EINV-002' },
+  { id: 'S3-EINV-003' },
+  { id: 'S3-EINV-004' },
+  { id: 'S3-EINV-005' },
   { id: 'S4-EINV-001' },
   { id: 'S4-EINV-002' },
   { id: 'S4-EINV-003' },
   { id: 'S4-EINV-004' },
   { id: 'S4-EINV-005' },
   { id: 'S4-EINV-006' },
+  { id: 'S4-EINV-007' },
   { id: 'S6-EINV-001' },
   { id: 'S6-EINV-002' },
   { id: 'S6-EINV-003' },
@@ -49,6 +53,15 @@ const standardCustomerDataFields = [
   'phone',
   'email',
   'useDeviantShippingAddress',
+];
+const standardDeviantShippingAddressFields = [
+  'firstname_alternative',
+  'lastname_alternative',
+  'company_alternative',
+  'street_alternative',
+  'postal_alternative',
+  'city_alternative',
+  'country_alternative',
 ];
 const fixtureFilter = process.argv[2] ?? null;
 // Gegenprobe: gleicher Warenkorb ohne Einlösung der Gutscheine aus `_frontend.coupons`.
@@ -127,6 +140,7 @@ async function runFixture(browser, fixture, { baseUrl, fixturesRoot }) {
   try {
     await applyFixtureConfiguration(fixture.id);
 
+    const paymentMethod = await resolvePaymentMethod(fixture.id, configuration);
     const expectedCartItems = configuration._frontend.cart;
     const expectedCustomerData = configuration._frontend.customerData;
     const productLinksByCode = collectProductLinks(orderSnapshot);
@@ -196,17 +210,12 @@ async function runFixture(browser, fixture, { baseUrl, fixturesRoot }) {
     await fillIfVisible(page, 'input[name="VATID"]', expectedCustomerData.VATID);
     await fillIfVisible(page, 'input[name="phone"]', expectedCustomerData.phone);
 
-    // Felder eines abweichenden Formulars müssen vorhanden sein.
     for (const [fieldName, value] of Object.entries(expectedCustomerData)) {
       if (standardCustomerDataFields.includes(fieldName) || fieldName.endsWith('_alternative')) {
         continue;
       }
 
-      if (!/^[A-Za-z0-9_]+$/.test(fieldName)) {
-        throw new Error(`Unexpected form field name: ${fieldName}`);
-      }
-
-      await page.locator(`input[name="${fieldName}"]`).fill(value);
+      await fillDeviantFormField(page, fixture.id, fieldName, value);
     }
 
     if (expectedCustomerData.useDeviantShippingAddress) {
@@ -223,17 +232,21 @@ async function runFixture(browser, fixture, { baseUrl, fixturesRoot }) {
       await fillIfVisible(page, 'input[name="postal_alternative"]', expectedCustomerData.postal_alternative);
       await fillIfVisible(page, 'input[name="city_alternative"]', expectedCustomerData.city_alternative);
       await selectIfVisible(page, 'select[name="country_alternative"]', expectedCustomerData.country_alternative);
+
+      for (const [fieldName, value] of Object.entries(expectedCustomerData)) {
+        if (!fieldName.endsWith('_alternative') || standardDeviantShippingAddressFields.includes(fieldName)) {
+          continue;
+        }
+
+        await fillDeviantFormField(page, fixture.id, fieldName, value);
+      }
     }
 
     await page.getByRole('button', { name: 'Bestätigen' }).click();
     await page.waitForLoadState('networkidle');
 
-    if (configuration._frontend.paymentMethod === 'sepa-lastschrift') {
-      await selectSepaDirectDebit(page, member);
-    } else if (configuration._frontend.paymentMethod === 'vorauskasse') {
-      // Eingeloggt wählt Merconis die günstigste Zahlungsart (SEPA-Lastschrift) vor.
-      await selectPaymentOption(page, '#prepayment');
-    }
+    const paymentOptionSelector = await selectPaymentMethod(page, fixture.id, paymentMethod);
+    await fillSepaMandateFormIfPresent(page, paymentOptionSelector, member);
 
     await page.getByRole('link', { name: 'Weiter zur Zusammenfassung Ihrer Bestellung' }).click();
     await page.waitForLoadState('networkidle');
@@ -282,7 +295,16 @@ async function runFixture(browser, fixture, { baseUrl, fixturesRoot }) {
     }
 
     const order = JSON.parse(exportedOrder);
-    console.log(`${fixture.id}: order ${order.id} / ${order.orderNr} (${title} -> ${url})`);
+
+    if (order.paymentMethod_alias !== paymentMethod.alias) {
+      throw new Error(
+        `${fixture.id}: order ${order.orderNr} was placed with payment method ${order.paymentMethod_alias}, expected ${paymentMethod.alias}.`
+      );
+    }
+
+    console.log(
+      `${fixture.id}: order ${order.id} / ${order.orderNr}, payment method ${order.paymentMethod_alias} (${title} -> ${url})`
+    );
   } catch (error) {
     await page.screenshot({ path: path.join(artifactRoot, `${fixture.id}.error.png`), fullPage: true });
     await fs.writeFile(path.join(artifactRoot, `${fixture.id}.error.html`), await page.content(), 'utf8');
@@ -367,40 +389,111 @@ async function redeemCoupon(page, couponCode) {
   }
 }
 
-async function selectPaymentOption(page, optionSelector) {
-  const option = page.locator(optionSelector);
-  const optionClass = (await option.getAttribute('class')) ?? '';
+// Die CSS-ID kommt aus Ebene 1, sonst aus der Datenbank; ohne CSS-ID bricht das Werkzeug ab.
+async function resolvePaymentMethod(fixtureId, configuration) {
+  const alias = configuration._frontend?.paymentMethod;
 
-  if (/(^|\s)selected(\s|$)/.test(optionClass)) {
-    return;
+  if (typeof alias !== 'string' || !/^[A-Za-z0-9_-]+$/.test(alias)) {
+    throw new Error(`${fixtureId}: unexpected payment method alias: ${alias}`);
   }
 
-  await option.locator('a').first().click();
-  await page.waitForLoadState('networkidle');
-  await page.locator(`${optionSelector}.selected`).waitFor({ timeout: 30000 });
+  const configuredRecord = Object.values(configuration.tl_ls_shop_payment_methods ?? {})
+    .find((paymentMethodRecord) => paymentMethodRecord?.alias === alias);
+  let cssId = typeof configuredRecord?.cssID === 'string' ? configuredRecord.cssID.trim() : '';
+
+  if (cssId === '') {
+    const { stdout } = await execFileAsync(
+      'ddev',
+      ['mysql', '-N', '-e', `SELECT id, cssID FROM tl_ls_shop_payment_methods WHERE alias = '${alias}'`],
+      { cwd: ddevProjectRoot }
+    );
+    const rows = stdout.split('\n').filter((line) => line.trim() !== '');
+
+    if (rows.length !== 1) {
+      throw new Error(`${fixtureId}: payment method ${alias} found ${rows.length} times in tl_ls_shop_payment_methods, expected once.`);
+    }
+
+    cssId = (rows[0].split('\t')[1] ?? '').trim();
+  }
+
+  if (!/^[A-Za-z0-9_-]+$/.test(cssId)) {
+    throw new Error(`${fixtureId}: payment method ${alias} has no usable CSS ID: '${cssId}'`);
+  }
+
+  return { alias, cssId };
 }
 
-async function selectSepaDirectDebit(page, member) {
-  const sepaOption = page.locator('#sepadirectpayment');
-  const sepaOptionClass = (await sepaOption.getAttribute('class')) ?? '';
+// Kein Rückfall auf die Vorauswahl von Merconis: ohne passende, ausgewählte Option bricht das Werkzeug ab.
+async function selectPaymentMethod(page, fixtureId, { alias, cssId }) {
+  const optionSelector = `.paymentSelection [id="${cssId}"]`;
+  const optionDescription = `${fixtureId}: payment method ${alias} (CSS ID ${cssId})`;
+  const option = page.locator(optionSelector);
 
-  if (!/(^|\s)selected(\s|$)/.test(sepaOptionClass)) {
-    await sepaOption.locator('a').first().click();
-    await page.waitForLoadState('networkidle');
-    await page.locator('#sepadirectpayment.selected').waitFor({ timeout: 30000 });
+  // Merconis lädt die Auswahl nach dem Bestätigen der Kundendaten per Ajax nach.
+  await page.locator('.paymentSelection .paymentAndShippingOptionContainer').first().waitFor({ timeout: 30000 }).catch((error) => {
+    throw new Error(`${fixtureId}: the checkout shows no payment methods: ${error.message}`);
+  });
+
+  if (await option.count() !== 1) {
+    throw new Error(`${optionDescription} is not offered in the checkout.`);
   }
 
-  const accountHolderField = page.locator('#sepadirectpayment input[name="kontoinhaber"]');
+  const wasPreselected = await isSelectedOption(option);
+
+  if (!wasPreselected) {
+    const optionLink = option.locator('a').first();
+
+    if (await optionLink.count() === 0) {
+      throw new Error(`${optionDescription} is not selectable.`);
+    }
+
+    await optionLink.click();
+    await page.waitForLoadState('networkidle');
+    await page.locator(`${optionSelector}.selected`).waitFor({ timeout: 30000 }).catch((error) => {
+      throw new Error(`${optionDescription} is not marked as selected after the selection: ${error.message}`);
+    });
+  }
+
+  if (!(await isSelectedOption(page.locator(optionSelector)))) {
+    throw new Error(`${optionDescription} is not marked as selected after the selection.`);
+  }
+
+  console.log(`${optionDescription}: ${wasPreselected ? 'preselected by Merconis' : 'selected explicitly'}`);
+
+  return optionSelector;
+}
+
+async function isSelectedOption(option) {
+  return /(^|\s)selected(\s|$)/.test((await option.getAttribute('class')) ?? '');
+}
+
+// Zusatzformular der SEPA-Lastschrift mit den Mandatsdaten des Mitglieds.
+async function fillSepaMandateFormIfPresent(page, paymentOptionSelector, member) {
+  const accountHolderField = page.locator(`${paymentOptionSelector} input[name="kontoinhaber"]`);
 
   if (await accountHolderField.count() === 0 || member === null) {
     return;
   }
 
-  // Zusatzformular der Zahlungsart mit den Mandatsdaten des Mitglieds.
   await accountHolderField.fill(`${member.firstname} ${member.lastname}`);
-  await page.locator('#sepadirectpayment input[name="iban"]').fill(member.lsShopEinvoicingDebtorIban);
-  await page.locator('#sepadirectpayment [type="submit"]').first().click();
+  await page.locator(`${paymentOptionSelector} input[name="iban"]`).fill(member.lsShopEinvoicingDebtorIban);
+  await page.locator(`${paymentOptionSelector} [type="submit"]`).first().click();
   await page.waitForLoadState('networkidle');
+}
+
+// Felder eines abweichenden Formulars müssen vorhanden sein.
+async function fillDeviantFormField(page, fixtureId, fieldName, value) {
+  if (!/^[A-Za-z0-9_]+$/.test(fieldName)) {
+    throw new Error(`${fixtureId}: unexpected form field name: ${fieldName}`);
+  }
+
+  const field = page.locator(`input[name="${fieldName}"]`);
+
+  if (await field.count() === 0) {
+    throw new Error(`${fixtureId}: form field ${fieldName} is missing in the checkout form.`);
+  }
+
+  await field.fill(value);
 }
 
 async function readOrderSnapshotIfPresent(fixtureRoot) {

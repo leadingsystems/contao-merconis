@@ -12,6 +12,11 @@ use LeadingSystems\MerconisBundle\EInvoicing\Support\EInvoicingSnapshotFields;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 
+/**
+ * Globaler Zustand (Impl 0055): Der Test läuft ohne `$GLOBALS['objPage']`,
+ * damit der Template-Lader von Contao keine Template-Gruppe einer Seite liest;
+ * `tearDown()` stellt den vorherigen Zustand wieder her.
+ */
 final class EInvoicingStoredSepaMandateRenderingTest extends TestCase
 {
     private const LANGUAGE_KEYS = [
@@ -33,9 +38,17 @@ final class EInvoicingStoredSepaMandateRenderingTest extends TestCase
      */
     private ?array $originalParseTemplateHooks = null;
 
+    private bool $pageExisted = false;
+
+    private mixed $page = null;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->pageExisted = array_key_exists('objPage', $GLOBALS);
+        $this->page = $GLOBALS['objPage'] ?? null;
+        unset($GLOBALS['objPage']);
 
         $this->bootHostProjectFramework();
 
@@ -58,6 +71,12 @@ final class EInvoicingStoredSepaMandateRenderingTest extends TestCase
         }
 
         $GLOBALS['TL_HOOKS']['parseTemplate'] = $this->originalParseTemplateHooks ?? [];
+
+        if ($this->pageExisted) {
+            $GLOBALS['objPage'] = $this->page;
+        } else {
+            unset($GLOBALS['objPage']);
+        }
 
         parent::tearDown();
     }

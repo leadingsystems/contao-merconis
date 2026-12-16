@@ -23,6 +23,12 @@ use PHPUnit\Framework\TestCase;
  * Konfiguration werden nur gelesen) mit einer temporären Importdatei. Der
  * Konstruktor des Importers wird nicht ausgeführt, weil er den
  * Importordner des Testsystems liest und gegebenenfalls leert.
+ *
+ * Globaler Zustand (Impl 0055): `setUp()` setzt `$GLOBALS['objPage']` und den
+ * Sprach-Cache von `ls_shop_languageHelper` auf die Startseiten des
+ * Testsystems (`de` mit Sprachen-Fallback und `en`, Domain leer);
+ * `tearDown()` stellt den vorherigen Zustand wieder her. Der Test hängt
+ * nicht davon ab, was vorher gelaufene Tests hinterlassen.
  */
 final class ImportValidateRowHookContaoIntegrationTest extends TestCase
 {
@@ -43,6 +49,10 @@ final class ImportValidateRowHookContaoIntegrationTest extends TestCase
 
     private mixed $merconisGlobals;
 
+    private bool $pageExisted = false;
+
+    private mixed $page;
+
     private string $locale = '';
 
     protected function setUp(): void
@@ -55,9 +65,19 @@ final class ImportValidateRowHookContaoIntegrationTest extends TestCase
         $this->sessionExisted = isset($_SESSION);
         $this->session = $_SESSION ?? null;
         $this->merconisGlobals = $GLOBALS['merconis_globals'] ?? null;
+        $this->pageExisted = array_key_exists('objPage', $GLOBALS);
+        $this->page = $GLOBALS['objPage'] ?? null;
         $this->locale = (string) setlocale(LC_ALL, '0');
 
-        $GLOBALS['merconis_globals'] = [];
+        $GLOBALS['objPage'] = (object) ['language' => 'de', 'domain' => ''];
+        $GLOBALS['merconis_globals'] = [
+            'arr_cache' => [
+                'arr_languages' => [
+                    'arr_allLanguages' => ['de' => 'de', 'en' => 'en'],
+                    'str_fallbackLanguage' => 'de',
+                ],
+            ],
+        ];
         $_SESSION = [];
         unset($GLOBALS['MERCONIS_HOOKS']['import_validateRow']);
         ImportValidateRowRecordingListener::reset();
@@ -90,6 +110,12 @@ final class ImportValidateRowHookContaoIntegrationTest extends TestCase
             unset($GLOBALS['merconis_globals']);
         } else {
             $GLOBALS['merconis_globals'] = $this->merconisGlobals;
+        }
+
+        if ($this->pageExisted) {
+            $GLOBALS['objPage'] = $this->page;
+        } else {
+            unset($GLOBALS['objPage']);
         }
 
         foreach (explode(';', $this->locale) as $localeSetting) {

@@ -13,8 +13,47 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 
+/**
+ * Globaler Zustand (Impl 0055): wie beim Export über die CLI ohne
+ * `$GLOBALS['objPage']`; der Sprach-Cache von `ls_shop_languageHelper` wird
+ * neu ermittelt. `tearDown()` stellt den vorherigen Zustand wieder her.
+ */
 final class OrderEInvoicingDocumentGeneratorSmokeTest extends TestCase
 {
+    private bool $pageExisted = false;
+
+    private mixed $page = null;
+
+    private mixed $merconisGlobals = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->pageExisted = array_key_exists('objPage', $GLOBALS);
+        $this->page = $GLOBALS['objPage'] ?? null;
+        $this->merconisGlobals = $GLOBALS['merconis_globals'] ?? null;
+
+        unset($GLOBALS['objPage'], $GLOBALS['merconis_globals']['arr_cache']['arr_languages']);
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->merconisGlobals === null) {
+            unset($GLOBALS['merconis_globals']);
+        } else {
+            $GLOBALS['merconis_globals'] = $this->merconisGlobals;
+        }
+
+        if ($this->pageExisted) {
+            $GLOBALS['objPage'] = $this->page;
+        } else {
+            unset($GLOBALS['objPage']);
+        }
+
+        parent::tearDown();
+    }
+
     public function testGenerateForOrderNumberUsesPersistedOrderWithShippingCosts(): void
     {
         $container = $this->bootHostProjectContainer();

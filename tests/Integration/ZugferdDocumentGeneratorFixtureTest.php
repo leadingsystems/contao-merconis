@@ -39,17 +39,20 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
     }
 
     /**
+     * Rechnungsnummer ist die Bestellnummer aus Ebene 2; im Provider stehen
+     * keine Rechnungsnummern je Fixture (Impl 0038).
+     *
      * @dataProvider fixtureProvider
      *
      * @param list<string> $expectedLineItemNames
      */
     public function testGeneratesHybridPdfForStageFixture(
         string $fixtureId,
-        string $invoiceNumber,
         array $expectedLineItemNames,
     ): void
     {
         [$orderData, $shopSettings, $paymentMethod, $shippingMethod, $taxRates, $fieldMapping] = EInvoicingFixtureLoader::loadFixtureInput($fixtureId);
+        $invoiceNumber = (string) $orderData['orderNr'];
         EInvoicingConfigStub::$values = ['dateFormat' => 'd.m.Y'];
 
         $invoice = (new SemanticInvoiceBuilder())->build(
@@ -91,14 +94,13 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, list<string>}>
+     * @return iterable<string, array{string, list<string>}>
      */
     public static function fixtureProvider(): iterable
     {
-        yield 'fixture-001' => ['S1-EINV-001', 'RE-2026-0001', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-001' => ['S1-EINV-001', ['S1-EINV-001: Produkt 1: 19%']];
         yield 'fixture-002' => [
             'S1-EINV-002',
-            'RE-2026-0002',
             [
                 'S1-EINV-002: Produkt 1: 19%',
                 'S1-EINV-002: Produkt 2: 19%',
@@ -107,27 +109,29 @@ final class ZugferdDocumentGeneratorFixtureTest extends TestCase
         ];
         yield 'fixture-003' => [
             'S1-EINV-003',
-            'RE-2026-0003',
             [
                 'S1-EINV-003: Produkt 1: 19%',
                 'S1-EINV-003: Produkt 2: 7%',
             ],
         ];
-        yield 'fixture-004' => ['S2-EINV-006', 'RE-2026-0206', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-004' => ['S2-EINV-006', ['S1-EINV-001: Produkt 1: 19%']];
         yield 'fixture-005' => [
             'S2-EINV-010',
-            'RE-2026-0210',
             [
                 'S1-EINV-003: Produkt 1: 19%',
                 'S1-EINV-003: Produkt 2: 7%',
             ],
         ];
-        yield 'fixture-006' => ['S3-EINV-001', '2026102677', ['S1-EINV-001: Produkt 1: 19%']];
-        yield 'fixture-007' => ['S3-EINV-002', '2026102678', ['S1-EINV-001: Produkt 1: 19%']];
-        yield 'fixture-008' => ['S4-EINV-001', 'RE-2026-0401', ['S4-EINV-001: Produkt 1: 19%']];
-        yield 'fixture-009' => ['S4-EINV-002', 'RE-2026-0402', ['S4-EINV-001: Produkt 1: 19%']];
-        yield 'fixture-010' => ['S4-EINV-003', 'RE-2026-0403', ['S4-EINV-001: Produkt 1: 19%']];
-        yield 'fixture-011' => ['S4-EINV-004', 'RE-2026-0404', ['S4-EINV-004: Produkt 1: 0% (Z)']];
-        yield 'fixture-012' => ['S4-EINV-006', 'RE-2026-0406', ['S4-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-006' => ['S3-EINV-001', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-007' => ['S3-EINV-002', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-008' => ['S4-EINV-001', ['S4-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-009' => ['S4-EINV-002', ['S4-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-010' => ['S4-EINV-003', ['S4-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-011' => ['S4-EINV-004', ['S4-EINV-004: Produkt 1: 0% (Z)']];
+        yield 'fixture-012' => ['S4-EINV-006', ['S4-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-013' => ['S3-EINV-003', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-014' => ['S3-EINV-004', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-015' => ['S3-EINV-005', ['S1-EINV-001: Produkt 1: 19%']];
+        yield 'fixture-016' => ['S4-EINV-007', ['S4-EINV-007: Produkt 1: 0% (AE)']];
     }
 }
