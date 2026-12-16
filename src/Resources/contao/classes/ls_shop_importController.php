@@ -1036,7 +1036,7 @@ class ls_shop_importController
 		}
 		
 		if ($row['ignore']) {
-			$_SESSION['lsShop']['importFileInfo']['arrImportInfos']['variantsToIgnore'] = $row['productcode'];
+			$_SESSION['lsShop']['importFileInfo']['arrImportInfos']['variantsToIgnore'][] = $row['productcode'];
 			return true;
 		}
 		
@@ -1071,7 +1071,7 @@ class ls_shop_importController
 		 * Löschen, sofern gewünscht und Datensatz bereits vorhanden. Falls Datensatz nicht vorhanden, Funktion einfach abbrechen
 		 */
 		if ($row['delete']) {
-			$_SESSION['lsShop']['importFileInfo']['arrImportInfos']['variantsToDelete'] = $row['productcode'];
+			$_SESSION['lsShop']['importFileInfo']['arrImportInfos']['variantsToDelete'][] = $row['productcode'];
 			if ($alreadyExistsAsID) {
 				// Löschen der Varianten zum Produkt
 				$this->deleteVariant($alreadyExistsAsID);
