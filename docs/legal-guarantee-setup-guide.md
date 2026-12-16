@@ -396,11 +396,17 @@ Wichtig:
 - **Export:** Exportiert werden die gespeicherten Werte. Die Spaltennamen der
   Exportdatei legt das Export-Template fest.
 
-**MPM:** Der Merconis Product Manager bis einschließlich Version 1.66 kennt diese
-Spalten noch nicht. Jeder Import einer MPM-Datei schaltet deshalb die Herstellergarantie
-der enthaltenen Produkte aus und leert Marke, Modell und Dauer; die gesetzliche
-Gewährleistung steht danach auf "Wie Mitgliedergruppe". Wer mit dem MPM arbeitet, pflegt
-diese Angaben bis zu einer angepassten MPM-Version nach jedem Import im Backend nach.
+**MPM:** Der Merconis Product Manager unterstützt diese Spalten ab Version 1.67. Er
+bietet Auswahllisten für die gesetzliche Gewährleistung, die Herstellergarantie und die
+Herstellergarantie der Variante und prüft vor dem CSV-Export die oben genannten
+Abhängigkeiten. Verstößt eine Zeile dagegen, bricht der Export ab und nennt die
+betroffenen Zeilen. Die übrigen Regeln, etwa das Raster der Garantiedauer, prüft erst der
+Import.
+
+Version 1.66 und älter kennt diese Spalten nicht. Jeder Import einer solchen MPM-Datei
+schaltet die Herstellergarantie der enthaltenen Produkte aus und leert Marke, Modell und
+Dauer; die gesetzliche Gewährleistung steht danach auf "Wie Mitgliedergruppe". Bestehende
+Mappen lassen sich per Import-Update in Version 1.67 übernehmen.
 
 ## 10. Fehlersuche
 
@@ -432,8 +438,8 @@ diese Angaben bis zu einer angepassten MPM-Version nach jedem Import im Backend 
 
 **Nach einem Import fehlen Angaben zur Herstellergarantie:**
 
-Die Importdatei enthielt die Spalten nicht oder leere Zellen, zum Beispiel aus dem MPM
-(Abschnitt 9).
+Die Importdatei enthielt die Spalten nicht oder leere Zellen, zum Beispiel aus einem MPM
+bis Version 1.66 (Abschnitt 9).
 
 **Der Hinweis auf dem Dashboard verschwindet nicht:**
 

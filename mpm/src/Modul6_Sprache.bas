@@ -1234,6 +1234,24 @@ Case "csvlagerbestandsänderungenkorrekt03"
 Case "csvlagerbestandsänderungenkorrekt04"
     TextInEnglisch = "The MPM contains information on the number of goods in stock and will make corresponding changes in the online data." & vbLf & vbLf & "Do you wish to continue?"
     TextInDeutsch = "Der MPM enthält Informationen über Lagerbestandsveränderungen, was zu entsprechenden Lagerbestandsveränderungen Ihrer Online-Shop-Daten führen wird." & vbLf & vbLf & "Möchten Sie mit dem Export fortfahren?"
+Case "csvgaranpruefung01"
+    TextInEnglisch = "LGN/GARAN check"
+    TextInDeutsch = "LGN/GARAN-Prüfung"
+Case "csvgaranpruefung02"
+    TextInEnglisch = "The CSV export was canceled because the following rows violate the LGN/GARAN dependencies:" & vbLf
+    TextInDeutsch = "Der CSV-Export wurde abgebrochen, weil die folgenden Zeilen gegen die LGN/GARAN-Abhängigkeiten verstoßen:" & vbLf
+Case "csvgaranpruefung03"
+    TextInEnglisch = "Product rows with manufacturer guarantee enabled but missing duration, brand or model: ###"
+    TextInDeutsch = "Produktzeilen mit aktivierter Herstellergarantie, aber fehlender Dauer, Marke oder Modell: ###"
+Case "csvgaranpruefung04"
+    TextInEnglisch = "Product rows with manufacturer guarantee enabled and legal guarantee notice set to 'Never show': ###"
+    TextInDeutsch = "Produktzeilen mit aktivierter Herstellergarantie und gesetzlicher Gewährleistung auf 'Nie anzeigen': ###"
+Case "csvgaranpruefung05"
+    TextInEnglisch = "Variant rows with manufacturer guarantee set to 'Own details' but missing duration, brand or model: ###"
+    TextInDeutsch = "Variantenzeilen mit Herstellergarantie auf 'Eigene Angaben', aber fehlender Dauer, Marke oder Modell: ###"
+Case "csvgaranpruefung06"
+    TextInEnglisch = "Variant rows with manufacturer guarantee set to 'Own details' and parent product set to legal guarantee notice 'Never show': ###"
+    TextInDeutsch = "Variantenzeilen mit Herstellergarantie auf 'Eigene Angaben' und Elternprodukt mit gesetzlicher Gewährleistung 'Nie anzeigen': ###"
 
 'Modus/Aktion 'übergeordnete Artikelnummer'
 Case "parentcodefullautomode01"
@@ -1908,6 +1926,12 @@ Public Sub sFuelleCollection()
     .Add "Stück pro Verkaufseinheit", "Pieces per sales unit"
     .Add "Stückbezeichnung der Verkaufseinheit", "Piece label of the sales unit"
     .Add "Mindestbestellmenge", "Minimum order quantity"
+    .Add "Gesetzliche Gewährleistung", "Legal guarantee notice"
+    .Add "Herstellergarantie anzeigen (GARAN-Label)", "Show manufacturer guarantee (GARAN label)"
+    .Add "Herstellergarantie der Variante", "Manufacturer guarantee of the variant"
+    .Add "Garantiedauer (Monate)", "Guarantee duration (months)"
+    .Add "Marke (Brand/Trademark)", "Brand/Trademark"
+    .Add "Modell (Model identifier)", "Model identifier"
     .Add "Neuheit", "New"
     .Add "Sonderpreis", "On sale"
     .Add "Schlüsselwörter", "Keywords"
@@ -1985,6 +2009,14 @@ Public Sub sFuelleCollection()
     '.Add "Prozentuale Anpassung", "Percent"                         'DOPPELT
 
     .Add "Eigenständiges Gewicht", "Independent weight"
+
+    'LGN/GARAN
+    .Add "Wie Mitgliedergruppe", "As member group"
+    .Add "Immer anzeigen", "Always show"
+    .Add "Nie anzeigen", "Never show"
+    .Add "Vom Produkt übernehmen", "Inherit from product"
+    .Add "Keine Ausgabe", "No output"
+    .Add "Eigene Angaben", "Own details"
 
 
     'Überschriften
@@ -2181,6 +2213,18 @@ Public Sub sFuelleCollection()
     .Add "fixed", "Fixed weight"
     '.Add "percentaged", "Percent"                                  'Doppelt aus Gewichtstypen
     .Add "independent", "Independent weight"
+    .Add "lgnMode", "Legal guarantee notice"
+    .Add "enableGaran", "Show manufacturer guarantee (GARAN label)"
+    .Add "garanMode", "Manufacturer guarantee of the variant"
+    .Add "guaranteeDurationMonths", "Guarantee duration (months)"
+    .Add "guaranteeBrand", "Brand/Trademark"
+    .Add "guaranteeModelIdentifier", "Model identifier"
+    .Add "inherit", "As member group"
+    .Add "always", "Always show"
+    .Add "never", "Never show"
+    .Add "inherit", "Inherit from product"
+    .Add "disabled", "No output"
+    .Add "override", "Own details"
 
     Rem weitere Texte
     .Add "Export Konfiguration", "Export Configuration"
