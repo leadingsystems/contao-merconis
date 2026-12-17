@@ -26,6 +26,16 @@
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['notesLong']										= array('Note');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['freetext']										= array('Free text');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['paymentMethod_moduleReturnData']					= array('Information from the payment module');
+	// [E-Invoicing] BEGIN
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['paymentMethod_einvoicingPaymentMeansCode']	= array('Payment means code (EN 16931)');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingTaxCountry']					= array('Tax country');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingVatExemptionStatus']			= array('VAT exemption status');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['shippingMethod_einvoicingTaxCategory']	= array('Shipping tax category');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['paymentMethod_einvoicingTaxCategory']	= array('Payment fee tax category');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingMandateReference']			= array('Mandate reference (BT-89)');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingCreditorId']				= array('Creditor identifier (BT-90)');
+	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['einvoicingDebtorIban']				= array('Buyer IBAN (BT-91)');
+	// [E-Invoicing] END
 	
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['payPalPlus_saleId']								= array('PayPal Plus transaction code');
 	$GLOBALS['TL_LANG']['tl_ls_shop_orders']['payPalPlus_currentStatus']						= array('PayPal Plus status');

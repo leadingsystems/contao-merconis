@@ -1,0 +1,11 @@
+{
+  "name": "merconis-e2e-fixture-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify-fixtures": "PLAYWRIGHT_BROWSERS_PATH=.playwright node run-fixtures.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.0"
+  }
+}

@@ -115,6 +115,45 @@ services:
   LeadingSystems\MerconisBundle\FastFilter\FastFilterIndexBuilder: ~
   LeadingSystems\MerconisBundle\FastFilter\FastFilterIndexMaintenance: ~
   LeadingSystems\MerconisBundle\FastFilter\FastFilterIndexVerifier: ~
+  # [E-Invoicing] BEGIN -- Service-Registrierungen
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingDocumentWriter:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Failure\EInvoicingFailureReasonFormatter: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeContext:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFailureReporter:
+    arguments:
+      $contaoLogger: '@monolog.logger.contao'
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\SemanticInvoiceBuilder: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingFieldMappingResolver:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingVisibleCommentResolver:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\VisibleInvoicePartRenderer:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdXmlGenerator: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdHybridPdfGenerator:
+    arguments:
+      $cacheDir: '%kernel.cache_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\ZugferdDocumentGenerator: ~
+  LeadingSystems\MerconisBundle\EInvoicing\Service\SepaMandateFallbackResolver:
+    arguments:
+      $contaoLogger: '@monolog.logger.contao'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\OrderEInvoicingDocumentGenerator:
+    public: true
+  LeadingSystems\MerconisBundle\EInvoicing\Service\EInvoicingMessageTypeDetector:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+  LeadingSystems\MerconisBundle\EInvoicing\Service\InvoiceNumberResolver: ~
+  # [E-Invoicing] END
 
   LeadingSystems\MerconisBundle\FastFilter\FastFilterSessionWriter:
     public: true
@@ -135,6 +174,12 @@ services:
   LeadingSystems\MerconisBundle\Command\FastFilterIndexVerifyCommand:
     tags:
       - { name: 'console.command', command: 'merconis:fast-filter:verify-index' }
+
+  # [E-Invoicing] BEGIN -- Console-Command
+  LeadingSystems\MerconisBundle\Command\EInvoiceExportCommand:
+    tags:
+      - { name: 'console.command', command: 'merconis:einvoice:export' }
+  # [E-Invoicing] END
 
   LeadingSystems\MerconisBundle\Command\LegalGuaranteeOrderAttachmentsCommand:
     tags:
@@ -334,6 +379,11 @@ services:
 
   merconis.migration.dynamic_attachment_paths_migration:
     class: LeadingSystems\MerconisBundle\Migration\DynamicAttachmentPathsMigration
+    tags:
+      - { name: contao.migration, priority: 0 }
+
+  merconis.migration.initialize_eu_country_codes_migration:
+    class: LeadingSystems\MerconisBundle\Migration\InitializeEuCountryCodesMigration
     tags:
       - { name: contao.migration, priority: 0 }
 

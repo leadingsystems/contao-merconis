@@ -13,6 +13,61 @@ define('TL_MERCONIS_ERROR', 'MERCONIS ERROR');
 define('TL_MERCONIS_MESSAGES', 'MERCONIS MESSAGES');
 define('TL_MERCONIS_STOCK_MANAGEMENT', 'MERCONIS STOCK MANAGEMENT');
 
+// [E-Invoicing] BEGIN -- Hook-Registrierungen für E-Rechnungs-DCA und Checkout-Snapshot
+$GLOBALS['TL_HOOKS']['loadDataContainer'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingDcaHook::class,
+    'onLoadDataContainer'
+);
+$GLOBALS['MERCONIS_HOOKS']['afterCheckout'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingCheckoutSnapshotHook::class,
+    'afterCheckout'
+);
+$GLOBALS['MERCONIS_HOOKS']['storeCartItemInOrder'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingCheckoutSnapshotHook::class,
+    'storeCartItemInOrder'
+);
+$GLOBALS['MERCONIS_HOOKS']['modifyPaymentModuleTypes'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingPaymentModuleHook::class,
+    'modifyPaymentModuleTypes'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_afterInsertingProductData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'afterInsertingProductData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_afterUpdatingProductData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'afterUpdatingProductData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_validateRow'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'validateRow'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_beforeWritingProductData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'beforeWritingProductData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_beforeWritingVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'beforeWritingVariantData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_afterInsertingVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'afterInsertingVariantData'
+);
+$GLOBALS['MERCONIS_HOOKS']['import_afterUpdatingVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingProductImportHook::class,
+    'afterUpdatingVariantData'
+);
+$GLOBALS['MERCONIS_HOOKS']['beforeSendingOrderMessage'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingOrderMessageHook::class,
+    'beforeSendingOrderMessage'
+);
+$GLOBALS['MERCONIS_HOOKS']['manipulateProductOrVariantData'][] = array(
+    \LeadingSystems\MerconisBundle\EInvoicing\Contao\EInvoicingUnitNameDataHook::class,
+    'manipulateProductOrVariantData'
+);
+// [E-Invoicing] END
+
 $GLOBALS['TL_HOOKS']['merconisCustomTaxRateCalculation'][] = array('Merconis\Core\ls_shop_generalHelper', 'merconisCustomTaxRateCalculation');
 
 /*

@@ -8,3 +8,10 @@
 /build/
 
 .idea/
+
+# Lokale Teile der Fixture-Werkzeuge
+/tests/e2e/node_modules/
+/tests/e2e/.playwright/
+/tests/e2e/.cache/
+/tests/e2e/e2e.local.json
+/tests/e2e/stage-*
